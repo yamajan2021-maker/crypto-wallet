@@ -1,0 +1,425 @@
+import React,{useEffect,useState} from 'react';
+import './App.css';
+
+const API='http://127.0.0.1:3000/api';
+
+async function request(path,token='',options={}){
+  const r=await fetch(API+path,{
+    ...options,
+    headers:{
+      'Content-Type':'application/json',
+      ...(token?{Authorization:'Bearer '+token}:{}),
+      ...(options.headers||{})
+    }
+  });
+  const d=await r.json();
+  if(!r.ok)throw Error(d.message||'خطا در ارتباط با سرور');
+  return d;
+}
+
+export default function App(){
+  const [mode,setMode]=useState('register');
+  const [name,setName]=useState('');
+  const [email,setEmail]=useState('');
+  const [password,setPassword]=useState('');
+  const [refCode,setRefCode]=useState('');
+  const [token,setToken]=useState('');
+  const [user,setUser]=useState(null);
+  const [page,setPage]=useState('خانه');
+  const [message,setMessage]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [gatePassword,setGatePassword]=useState('');
+  const [gateToken,setGateToken]=useState('');
+  const [adminEmail,setAdminEmail]=useState('');
+  const [adminPassword,setAdminPassword]=useState('');
+  const [adminToken,setAdminToken]=useState('');
+  const [adminStep,setAdminStep]=useState(0);
+  const [adminUsers,setAdminUsers]=useState([]);
+  const [adminMissions,setAdminMissions]=useState([]);
+  const [adminWithdrawals,setAdminWithdrawals]=useState([]);
+  const [adminKyc,setAdminKyc]=useState([]);
+  const [stats,setStats]=useState(null);
+  const [wallet,setWallet]=useState(null);
+  const [history,setHistory]=useState([]);
+  const [referral,setReferral]=useState(null);
+  const [missions,setMissions]=useState([]);
+  const [withdrawals,setWithdrawals]=useState([]);
+  const [kycName,setKycName]=useState('');
+  const [country,setCountry]=useState('');
+  const [documentNumber,setDocumentNumber]=useState('');
+  const [amount,setAmount]=useState('');
+  const [address,setAddress]=useState('');
+  const [network,setNetwork]=useState('TRC20');
+  const [profileName,setProfileName]=useState('');
+  const [profilePhoto,setProfilePhoto]=useState('');
+  const [missionTitle,setMissionTitle]=useState('');
+  const [missionDescription,setMissionDescription]=useState('');
+  const [missionVideo,setMissionVideo]=useState('');
+  const [missionReward,setMissionReward]=useState('2');
+  const [missionDuration,setMissionDuration]=useState('30');
+
+  async function loadUser(t){
+    const [me,w,h,r,m,wd]=await Promise.all([
+      request('/me',t),request('/wallet',t),request('/history',t),
+      request('/referral',t),request('/missions',t),request('/withdrawals',t)
+    ]);
+    setUser(me.user);setWallet(w);setHistory(h.transactions||[]);
+    setReferral(r);setMissions(m.missions||[]);setWithdrawals(wd.withdrawals||[]);
+    setProfileName(me.user.name||'');setProfilePhoto(me.user.profilePhoto||'');
+  }
+
+  useEffect(()=>{
+    if(token)loadUser(token).catch(e=>setMessage(e.message));
+  },[token]);
+
+  async function auth(e){
+    e.preventDefault();setBusy(true);setMessage('در حال بررسی...');
+    try{
+      if(adminStep===1){
+        const d=await request('/admin/gate','',{method:'POST',body:JSON.stringify({password:gatePassword})});
+        setGateToken(d.gateToken);setAdminStep(2);setMessage('');return;
+      }
+      if(adminStep===2){
+        const d=await request('/admin/login','',{method:'POST',headers:{Authorization:'Bearer '+gateToken},body:JSON.stringify({email:adminEmail,password:adminPassword})});
+        setAdminToken(d.token);setAdminStep(0);setMessage('');return;
+      }
+      const d=await request(mode==='register'?'/register':'/login','',{
+        method:'POST',
+        body:JSON.stringify(mode==='register'?{name,email,password,referralCode:refCode}:{email,password})
+      });
+      setToken(d.token);setUser(d.user);setName(d.user.name||'');setMessage('ورود موفق بود.');
+    }catch(e){setMessage(e.message);}
+    finally{setBusy(false);}
+  }
+
+  async function refreshUser(){
+    if(!token)return;
+    try{await loadUser(token);setMessage('اطلاعات به‌روز شد.');}
+    catch(e){setMessage(e.message);}
+  }
+
+  async function loadAdmin(t){
+    const [u,s,m,w,k]=await Promise.all([
+      request('/admin/users',t),request('/admin/stats',t),
+      request('/admin/missions',t),request('/admin/withdrawals',t),
+      request('/admin/kyc',t)
+    ]);
+    setAdminUsers(u.users||[]);setStats(s);setAdminMissions(m.missions||[]);
+    setAdminWithdrawals(w.withdrawals||[]);setAdminKyc(k.submissions||[]);
+  }  async function adminAction(path,body){
+    try{
+      await request(path,adminToken,{method:'POST',body:JSON.stringify(body)});
+      await loadAdmin(adminToken);
+      setMessage('عملیات با موفقیت انجام شد.');
+    }catch(e){setMessage(e.message);}
+  }
+
+  async function submitKyc(e){
+    e.preventDefault();
+    try{
+      await request('/kyc',token,{method:'POST',body:JSON.stringify({fullName:kycName,country,documentNumber})});
+      await refreshUser();
+      setMessage('درخواست احراز هویت ثبت شد.');
+    }catch(e){setMessage(e.message);}
+  }
+
+  async function submitWithdrawal(e){
+    e.preventDefault();
+    try{
+      await request('/withdrawals',token,{method:'POST',body:JSON.stringify({amount:Number(amount),address,network})});
+      setAmount('');setAddress('');
+      await refreshUser();
+      setMessage('درخواست برداشت ثبت شد.');
+    }catch(e){setMessage(e.message);}
+  }
+
+  async function startMission(m){
+    try{
+      const d=await request('/missions/'+m.id+'/start',token,{method:'POST',body:JSON.stringify({})});
+      setMessage('ویدیو را تماشا کن؛ پس از تکمیل زمان پاداش را دریافت کن.');
+      setMissions(old=>old.map(x=>x.id===m.id?{...x,startId:d.startId}:x));
+    }catch(e){setMessage(e.message);}
+  }
+
+  async function completeMission(m){
+    try{
+      await request('/missions/'+m.id+'/complete',token,{method:'POST',body:JSON.stringify({startId:m.startId})});
+      await refreshUser();
+      const d=await request('/missions',token);
+      setMissions(d.missions||[]);
+      setMessage('پاداش مأموریت ثبت شد.');
+    }catch(e){setMessage(e.message);}
+  }
+
+  async function saveProfile(e){
+    e.preventDefault();
+    try{
+      const d=await request('/profile',token,{method:'PUT',body:JSON.stringify({name:profileName,profilePhoto})});
+      setUser(d.user);setMessage('پروفایل به‌روز شد.');
+    }catch(e){setMessage(e.message);}
+  }
+
+  async function createMission(e){
+    e.preventDefault();
+    await adminAction('/admin/missions',{
+      title:missionTitle,description:missionDescription,videoUrl:missionVideo,
+      reward:Number(missionReward),durationSeconds:Number(missionDuration),active:true
+    });
+    setMissionTitle('');setMissionDescription('');setMissionVideo('');
+  }
+
+  function openAdmin(){
+    setAdminStep(1);setGatePassword('');setGateToken('');
+    setAdminEmail('');setAdminPassword('');setMessage('');
+  }
+
+  async function enterAdmin(){
+    try{await loadAdmin(adminToken);setMessage('');}
+    catch(e){setMessage(e.message);}
+  }
+
+  function logout(){
+    setToken('');setUser(null);setWallet(null);setPage('خانه');setMessage('');
+  }
+
+  if(adminToken&&!adminUsers.length&&!stats){
+    return <main className="app dashboard" dir="rtl">
+      <h2>در حال دریافت اطلاعات مدیریت...</h2>
+      <button className="submit" onClick={enterAdmin}>بارگذاری پنل</button>
+      <p>{message}</p>
+    </main>;
+  }
+
+  if(adminToken)return <main className="app dashboard" dir="rtl">
+    <header className="topbar">
+      <strong>پنل مدیریت CRYPTO WALLET</strong>
+      <button className="logout" onClick={()=>{
+        setAdminToken('');setGateToken('');setAdminUsers([]);setStats(null);
+      }}>خروج مدیر</button>
+    </header>
+    <section className="balance-card">
+      <p>مدیریت صرافی</p>
+      <h1>{stats?.totalUsers??adminUsers.length}</h1>
+      <p>تعداد کاربران</p>
+      <button className="submit" onClick={enterAdmin}>تازه‌سازی اطلاعات</button>
+    </section>
+    <section className="panel">
+      <h2>کاربران</h2>
+      {adminUsers.map(u=><div className="coin" key={u.id}>
+        <div><strong>{u.name}</strong><small>{u.email}</small></div>
+        <div className="coin-right"><small>{u.kycStatus}</small><small>{u.balance||0} USDT</small></div>
+        <button onClick={()=>adminAction('/admin/users/'+u.id+'/status',{status:u.status==='blocked'?'active':'blocked'})}>
+          {u.status==='blocked'?'فعال‌سازی':'مسدودکردن'}
+        </button>
+      </div>)}
+    </section>
+    <section className="panel">
+      <h2>درخواست‌های احراز هویت</h2>
+      {adminKyc.map(k=><div className="coin" key={k.id}>
+        <div><strong>{k.fullName}</strong><small>{k.country} • {k.documentNumber}</small></div>
+        <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{status:'verified'})}>تأیید</button>
+        <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{status:'rejected'})}>رد</button>
+      </div>)}
+    </section>
+    <section className="panel">
+      <h2>ساخت مأموریت جدید</h2>
+      <form onSubmit={createMission}>
+        <label>عنوان مأموریت</label>
+        <input value={missionTitle} onChange={e=>setMissionTitle(e.target.value)} required/>
+        <label>توضیحات</label>
+        <input value={missionDescription} onChange={e=>setMissionDescription(e.target.value)}/>
+        <label>لینک ویدیو</label>
+        <input value={missionVideo} onChange={e=>setMissionVideo(e.target.value)}/>
+        <label>پاداش USDT</label>
+        <input type="number" value={missionReward} onChange={e=>setMissionReward(e.target.value)} required/>
+        <label>مدت ویدیو به ثانیه</label>
+        <input type="number" value={missionDuration} onChange={e=>setMissionDuration(e.target.value)} required/>
+        <button className="submit">ساخت مأموریت</button>
+      </form>
+    </section>
+    <section className="panel">
+      <h2>درخواست‌های برداشت</h2>
+      {adminWithdrawals.map(w=><div className="coin" key={w.id}>
+        <div><strong>{w.amount} USDT</strong><small>{w.network} • {w.address}</small><small>{w.status}</small></div>
+        {w.status==='pending'&&<>
+          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{status:'approved'})}>تأیید</button>
+          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{status:'rejected'})}>رد</button>
+        </>}
+      </div>)}
+    </section>
+    <p>{message}</p>
+  </main>;  if(!token)return <main className="app" dir="rtl">
+    <div className="logo" onClick={openAdmin} role="button" style={{cursor:'pointer'}}>◈</div>
+    <h1>CRYPTO WALLET</h1>
+    <p className="subtitle">کیف پول دیجیتال شما</p>
+    {adminStep>0?<section className="auth">
+      <h2>{adminStep===1?'مرحله اول مدیریت':'مرحله دوم مدیریت'}</h2>
+      <form onSubmit={auth}>
+        {adminStep===1?<>
+          <label>رمز اول مدیر</label>
+          <input type="password" value={gatePassword} onChange={e=>setGatePassword(e.target.value)} required/>
+          <button className="submit" disabled={busy}>ادامه</button>
+        </>:<>
+          <label>ایمیل مدیر</label>
+          <input type="email" value={adminEmail} onChange={e=>setAdminEmail(e.target.value)} required/>
+          <label>رمز اصلی مدیر</label>
+          <input type="password" value={adminPassword} onChange={e=>setAdminPassword(e.target.value)} required/>
+          <button className="submit" disabled={busy}>ورود مدیر</button>
+        </>}
+      </form>
+      <button className="logout" onClick={()=>setAdminStep(0)}>بازگشت</button>
+    </section>:<section className="auth">
+      <div className="tabs">
+        <button onClick={()=>{setMode('register');setMessage('');}}>ثبت‌نام</button>
+        <button onClick={()=>{setMode('login');setMessage('');}}>ورود</button>
+      </div>
+      <h2>{mode==='register'?'ایجاد حساب':'خوش آمدید'}</h2>
+      <form onSubmit={auth}>
+        {mode==='register'&&<>
+          <label>نام کامل</label>
+          <input value={name} onChange={e=>setName(e.target.value)} required/>
+          <label>کد دعوت (اختیاری)</label>
+          <input value={refCode} onChange={e=>setRefCode(e.target.value)}/>
+        </>}
+        <label>ایمیل</label>
+        <input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/>
+        <label>رمز عبور</label>
+        <input type="password" minLength="8" value={password} onChange={e=>setPassword(e.target.value)} required/>
+        <button className="submit" disabled={busy}>{busy?'لطفاً صبر کنید':mode==='register'?'ایجاد حساب':'ورود به حساب'}</button>
+      </form>
+    </section>}
+    <p>{message}</p>
+  </main>;
+
+  return <main className="app dashboard" dir="rtl">
+    <header className="topbar">
+      <div className="brand">
+        <span className="logo" onClick={openAdmin} role="button" style={{cursor:'pointer'}}>◈</span>
+        <strong>CRYPTO WALLET</strong>
+      </div>
+      <button className="iconbtn" onClick={refreshUser}>⟳</button>
+    </header>
+    <div className="welcome">
+      خوش آمدید، {user?.name||email}
+      {user?.kycStatus==='verified'&&<span className="gain"> ✓ تأییدشده</span>}
+    </div>
+
+    {page==='خانه'&&<>
+      <section className="balance-card">
+        <p>مجموع موجودی داخلی شما</p>
+        <h1>{wallet?.balance??user?.balance??0} USDT</h1>
+        <span className="gain">موجودی حساب داخلی</span>
+        <div className="actions">
+          <button onClick={()=>setPage('کیف پول')}>کیف پول</button>
+          <button onClick={()=>setPage('برداشت')}>برداشت</button>
+        </div>
+      </section>
+      <section className="panel">
+        <h2>دارایی‌های من</h2>
+        <div className="coin">
+          <div><strong>تتر</strong><small>USDT</small></div>
+          <div className="coin-right"><strong>{wallet?.balance??0}</strong><small>موجودی داخلی</small></div>
+        </div>
+      </section>
+    </>}
+
+    {page==='کیف پول'&&<section className="panel">
+      <h2>کیف پول داخلی</h2>
+      <h1>{wallet?.balance??0} USDT</h1>
+      <p className="notice">این موجودی داخلی است؛ هنوز به بلاکچین وصل نیست و آدرس واریز واقعی ندارد.</p>
+      <button className="submit" onClick={refreshUser}>به‌روزرسانی موجودی</button>
+    </section>}
+
+    {page==='برداشت'&&<section className="panel">
+      <h2>درخواست برداشت USDT</h2>
+      {user?.kycStatus!=='verified'&&<p className="notice">برای برداشت، ابتدا احراز هویت شما باید توسط مدیر تأیید شود.</p>}
+      <form onSubmit={submitWithdrawal}>
+        <label>مقدار USDT</label>
+        <input type="number" min="0.00000001" step="0.00000001" value={amount} onChange={e=>setAmount(e.target.value)} required/>
+        <label>شبکه</label>
+        <select value={network} onChange={e=>setNetwork(e.target.value)}>
+          <option>TRC20</option><option>ERC20</option><option>BEP20</option>
+        </select>
+        <label>آدرس مقصد</label>
+        <input value={address} onChange={e=>setAddress(e.target.value)} required/>
+        <button className="submit">ثبت درخواست</button>
+      </form>
+      <h3>درخواست‌های من</h3>
+      {withdrawals.map(w=><div className="coin" key={w.id}>
+        <strong>{w.amount} USDT</strong><small>{w.network} • {w.status}</small>
+      </div>)}
+    </section>}
+
+    {page==='تأیید هویت'&&<section className="panel">
+      <h2>تأیید هویت (KYC)</h2>
+      <p>وضعیت: {user?.kycStatus||'not_verified'}</p>
+      <form onSubmit={submitKyc}>
+        <label>نام کامل</label>
+        <input value={kycName} onChange={e=>setKycName(e.target.value)} required/>
+        <label>کشور</label>
+        <input value={country} onChange={e=>setCountry(e.target.value)} required/>
+        <label>شماره سند هویت</label>
+        <input value={documentNumber} onChange={e=>setDocumentNumber(e.target.value)} required/>
+        <button className="submit">ارسال درخواست احراز هویت</button>
+      </form>
+    </section>}
+
+    {page==='دعوت دوستان'&&<section className="panel">
+      <h2>دعوت دوستان</h2>
+      <h1>{referral?.reward||2} USDT</h1>
+      <p>پاداش هر دعوت پس از تأیید هویت دوست شما پرداخت می‌شود.</p>
+      <div className="notice">کد دعوت شما: {referral?.referralCode||'...'}</div>
+      <p>تعداد دعوت‌شده‌ها: {referral?.invited||0}</p>
+      <button className="submit" onClick={()=>navigator.clipboard?.writeText(referral?.referralCode||'')}>کپی کد دعوت</button>
+    </section>}
+
+    {page==='مأموریت‌ها'&&<section className="panel">
+      <h2>مأموریت‌ها و پاداش‌ها</h2>
+      {missions.length===0?<p>فعلاً مأموریتی موجود نیست.</p>:missions.map(m=><div className="coin" key={m.id}>
+        <div>
+          <strong>{m.title}</strong>
+          <small>{m.description}</small>
+          <small>پاداش: {m.reward} USDT</small>
+          {m.videoUrl&&<p><a href={m.videoUrl} target="_blank" rel="noreferrer">تماشای ویدیو</a></p>}
+        </div>
+        {m.completed?<span className="gain">تکمیل‌شده</span>:m.startId?
+          <button onClick={()=>completeMission(m)}>دریافت پاداش</button>:
+          <button onClick={()=>startMission(m)}>شروع مأموریت</button>}
+      </div>)}
+    </section>}
+
+    {page==='تاریخچه'&&<section className="panel">
+      <h2>تاریخچه تراکنش‌ها</h2>
+      {history.length===0?<p>تراکنشی ثبت نشده است.</p>:history.map(x=><div className="coin" key={x.id}>
+        <div><strong>{x.note||x.type}</strong><small>{x.createdAt}</small></div>
+        <strong>{x.amount} USDT</strong>
+      </div>)}
+    </section>}
+
+    {page==='معامله'&&<section className="panel">
+      <h2>معامله ارز دیجیتال</h2>
+      <p>خریدوفروش هنوز فعال نشده است.</p>
+    </section>}
+
+    {page==='تنظیمات'&&<section className="panel">
+      <h2>تنظیمات حساب</h2>
+      <form onSubmit={saveProfile}>
+        <label>نام نمایشی</label>
+        <input value={profileName} onChange={e=>setProfileName(e.target.value)}/>
+        <label>عکس پروفایل (آدرس تصویر)</label>
+        <input value={profilePhoto} onChange={e=>setProfilePhoto(e.target.value)} placeholder="https://..."/>
+        <button className="submit">ذخیره پروفایل</button>
+      </form>
+      <p>{email}</p>
+      <button className="logout" onClick={logout}>خروج از حساب</button>
+    </section>}
+
+    <nav className="bottom-nav">
+      {['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'].map(p=>
+        <button key={p} onClick={()=>setPage(p)}>{p}</button>
+      )}
+    </nav>
+    <p className="notice">CRYPTO WALLET • نسخه آزمایشی</p>
+    <p>{message}</p>
+  </main>;
+}

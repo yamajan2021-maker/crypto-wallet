@@ -1,0 +1,45 @@
+*{box-sizing:border-box}
+:root{font-family:Arial,Tahoma,sans-serif;color:#f5f0dc;background:#080a0a}
+body{margin:0;background:radial-gradient(ellipse at 50% 45%,#55410d 0%,#17150c 35%,#080b0c 75%);color:#f5f0dc;min-height:100vh}
+button{cursor:pointer;font-family:inherit}
+.app{max-width:480px;margin:auto;padding:24px 16px;text-align:center;min-height:100vh}
+.logo{font-size:42px;color:#e9b923}
+h1{font-size:25px;letter-spacing:2px}
+h2{font-size:20px;text-align:center;color:#f7e8b0}
+.subtitle{color:#b9aa80;font-size:13px;margin-bottom:28px}
+.auth,.panel{background:linear-gradient(135deg,#25251bcc,#4b411d99,#171a19ee);backdrop-filter:blur(18px);padding:23px 18px;border:1px solid #a18a3c66;border-radius:24px;text-align:left;box-shadow:0 10px 35px #0008}
+.tabs{display:flex;gap:9px;margin-bottom:22px}
+.tabs button{flex:1;padding:12px;background:#28261d;color:#f3d66d;border:1px solid #8e7429;border-radius:11px}
+label{display:block;font-size:13px;margin:17px 0 8px;color:#e2d5ad}
+input{width:100%;padding:14px;background:#171a19;border:1px solid #62572f;border-radius:12px;color:white;font-size:14px}
+.submit,.logout{width:100%;padding:15px;background:linear-gradient(110deg,#e9b400,#ffd64b);color:#171106;font-weight:bold;border:0;border-radius:13px;margin-top:22px}
+.secure,.notice{color:#a99c76;text-align:center;font-size:11px;margin-top:22px}
+.dashboard{text-align:left;padding-top:18px;padding-bottom:35px}
+.topbar{display:flex;justify-content:space-between;align-items:center;padding:12px 4px;border-bottom:1px solid #8b762c55}
+.brand{display:flex;align-items:center;gap:10px;font-size:15px;color:#f3d36a}
+.iconbtn{background:#28251a;color:#f2cd4b;border:1px solid #9c812c;border-radius:12px;padding:10px 15px}
+.welcome{color:#d2c59c;font-size:13px;margin:25px 0 15px}
+.balance-card{background:linear-gradient(135deg,#6a531d99,#24251dcc,#66501888);backdrop-filter:blur(18px);padding:24px 20px;border-radius:24px;border:1px solid #b69a3c77;box-shadow:0 12px 35px #0009}
+.balance-card p{font-size:13px;color:#e6d9b0}
+.balance-card h1{font-size:36px;letter-spacing:0;margin:14px 0;color:#ffe18a}
+.gain{color:#e8c54c;font-size:12px}
+.actions{display:flex;gap:12px;margin-top:23px}
+.actions button{flex:1;padding:13px;background:#d5a914;color:#171106;border:1px solid #f3d25c;border-radius:12px;font-weight:bold}
+.section-title{display:flex;justify-content:space-between;align-items:center;margin:25px 2px 12px}
+.section-title h2{margin:0;font-size:19px}
+.section-title span{font-size:12px;color:#c6b77e}
+.coin-list{background:#20221fdc;backdrop-filter:blur(15px);border:1px solid #81713b77;border-radius:20px;padding:5px 14px}
+.coin{display:flex;justify-content:space-between;align-items:center;padding:16px 2px;border-bottom:1px solid #6c5c2e66}
+.coin:last-child{border-bottom:0}
+.coin-left{display:flex;align-items:center;gap:12px}
+.coin-icon{width:42px;height:42px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:white;font-size:23px;font-weight:bold}
+.coin-left strong,.coin-right strong{display:block;font-size:14px}
+.coin-left small,.coin-right small{display:block;color:#c1b58f;font-size:11px;margin-top:5px}
+.coin-right{text-align:right}
+.coin-right .gain{display:block;margin-top:4px}
+.panel{margin-top:18px}
+.panel p{font-size:13px;color:#d2c59c;padding:8px 0}
+.bottom-nav{display:flex;justify-content:space-around;margin-top:24px;padding:13px 5px;background:#171916ed;border:1px solid #9b812e88;border-radius:17px;position:sticky;bottom:8px}
+.bottom-nav button{background:none;border:0;color:#e9bd35;font-size:20px;display:flex;flex-direction:column;align-items:center;gap:5px}
+.bottom-nav small{font-size:10px;color:#e0d3a9}
+.notice{text-align:center}
