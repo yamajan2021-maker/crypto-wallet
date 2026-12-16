@@ -12,7 +12,7 @@ const crypto = require('crypto');
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || '0.0.0.0';
 const JWT_SECRET = process.env.JWT_SECRET;
 const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || '').trim().toLowerCase();
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || '';
@@ -776,6 +776,8 @@ app.patch('/api/admin/settings', adminAuth, (req, res) => {
   saveData();
   res.json({ settings: data.settings });
 });
+
+app.use(require('express').static(path.join(__dirname, '../dist')));
 
 app.use((req, res) => {
   res.status(404).json({ message: 'مسیر پیدا نشد.' });
