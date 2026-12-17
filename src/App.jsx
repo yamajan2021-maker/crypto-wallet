@@ -42,6 +42,11 @@ export default function App(){
   const [adminKyc,setAdminKyc]=useState([]);
   const [stats,setStats]=useState(null);
   const [wallet,setWallet]=useState(null);
+  const [marketCoins,setMarketCoins]=useState([]);
+  const [marketPage,setMarketPage]=useState(1);
+  const [marketSearch,setMarketSearch]=useState('');
+  const [marketLoading,setMarketLoading]=useState(false);
+  const [marketError,setMarketError]=useState('');
   const [history,setHistory]=useState([]);
   const [referral,setReferral]=useState(null);
   const [missions,setMissions]=useState([]);
@@ -81,6 +86,19 @@ export default function App(){
       .then(data=>setSiteSettings(prev=>({...prev,...(data.settings||{})})))
       .catch(()=>{});
   },[]);
+
+
+  useEffect(()=>{
+    if(page !== 'معامله') return;
+    let active = true;
+    setMarketLoading(true);
+    setMarketError('');
+    request('/market/coins?page='+marketPage+'&per_page=100')
+      .then(data=>{if(active)setMarketCoins(data.coins||[]);})
+      .catch(e=>{if(active)setMarketError(e.message||'دریافت قیمت‌ها ناموفق بود.');})
+      .finally(()=>{if(active)setMarketLoading(false);});
+    return ()=>{active=false;};
+  },[page,marketPage]);
 
   async function loadUser(t){
     const [me,w,h,r,m,wd]=await Promise.all([
@@ -546,8 +564,31 @@ export default function App(){
     </section>}
 
     {page==='معامله'&&<section className="panel">
-      <h2>معامله ارز دیجیتال</h2>
-      <p>خریدوفروش هنوز فعال نشده است.</p>
+      <h2>بازار ارزهای دیجیتال</h2>
+      <p>قیمت‌ها از CoinGecko دریافت می‌شوند.</p>
+      <input value={marketSearch} onChange={e=>setMarketSearch(e.target.value)} placeholder="جستجوی نام یا نماد ارز..." />
+      {marketLoading&&<p>در حال دریافت اطلاعات بازار...</p>}
+      {marketError&&<p>{marketError}</p>}
+      {!marketLoading&&!marketError&&marketCoins.filter(c=>(c.name||'').toLowerCase().includes(marketSearch.toLowerCase())||(c.symbol||'').toLowerCase().includes(marketSearch.toLowerCase())).map(c=><div className="coin" key={c.id}>
+        <div>
+          {c.image&&<img src={c.image} alt="" width="30" height="30" />}
+          <strong>{c.name}</strong>
+          <small>{(c.symbol||'').toUpperCase()}</small>
+          <small>ارزش بازار: {Number(c.market_cap||0).toLocaleString('en-US')} $</small>
+          <small>حجم معاملات: {Number(c.total_volume||0).toLocaleString('en-US')} $</small>
+        </div>
+        <div className="coin-right">
+          <strong>{'$'}{Number(c.current_price||0).toLocaleString('en-US',{maximumFractionDigits:8})}</strong>
+          <small>{Number(c.price_change_percentage_24h||0).toFixed(2)}%</small>
+        </div>
+      </div>)}
+      {!marketLoading&&!marketError&&marketCoins.length===0&&<p>ارزی دریافت نشد.</p>}
+      <div style={{display:'flex',gap:10,justifyContent:'center',marginTop:16}}>
+        <button disabled={marketPage===1||marketLoading} onClick={()=>setMarketPage(p=>p-1)}>صفحه قبلی</button>
+        <strong>صفحه {marketPage}</strong>
+        <button disabled={marketLoading||marketCoins.length<100} onClick={()=>setMarketPage(p=>p+1)}>صفحه بعدی</button>
+      </div>
+      <small>اطلاعات بازار: CoinGecko</small>
     </section>}
 
     {page==='تنظیمات'&&<section className="panel">
