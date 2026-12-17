@@ -273,6 +273,53 @@ async function handleApi(req, env) {
   const path = url.pathname;
   const method = req.method;
 
+
+  if (method === 'GET' && path === '/api/market/coins') {
+    const apiKey = env.COINGECKO_API_KEY;
+    if (!apiKey) {
+      return json({ message: 'کلید CoinGecko در تنظیمات سرور ثبت نشده است.' }, 503);
+    }
+
+    const page = Math.min(1000, Math.max(1, Number.parseInt(url.searchParams.get('page') || '1', 10) || 1));
+    const perPage = Math.min(250, Math.max(1, Number.parseInt(url.searchParams.get('per_page') || '100', 10) || 100));
+
+    const cgUrl = new URL('https://api.coingecko.com/api/v3/coins/markets');
+    cgUrl.search = new URLSearchParams({
+      vs_currency: 'usd',
+      order: 'market_cap_desc',
+      per_page: String(perPage),
+      page: String(page),
+      sparkline: 'false',
+      price_change_percentage: '24h'
+    }).toString();
+
+    const upstream = await fetch(cgUrl.toString(), {
+      headers: {
+        'accept': 'application/json',
+        'x-cg-demo-api-key': apiKey
+      },
+      cf: { cacheTtl: 60, cacheEverything: true }
+    });
+
+    const data = await upstream.json().catch(() => null);
+
+    if (!upstream.ok) {
+      console.error('CoinGecko API error:', upstream.status);
+      return json({
+        message: upstream.status === 429
+          ? 'محدودیت درخواست CoinGecko؛ کمی بعد تلاش کنید.'
+          : 'دریافت اطلاعات بازار ناموفق بود.'
+      }, upstream.status === 429 ? 429 : 502);
+    }
+
+    return json({
+      coins: Array.isArray(data) ? data : [],
+      page,
+      per_page: perPage,
+      provider: 'CoinGecko'
+    });
+  }
+
   if (!DB) return json({ message: 'اتصال دیتابیس برقرار نیست.' }, 500);
 
   if (method === 'GET' && path === '/api/site-settings') {
