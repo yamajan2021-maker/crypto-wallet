@@ -57,6 +57,14 @@ export default function App(){
   const [missionVideo,setMissionVideo]=useState('');
   const [missionReward,setMissionReward]=useState('2');
   const [missionDuration,setMissionDuration]=useState('30');
+  const [siteSettings,setSiteSettings]=useState({siteName:"CRYPTO WALLET",siteTitle:"",siteDescription:"",siteLogo:"",theme:"dark",primaryColor:"#c6a84b",fontFamily:"system",fontSize:16,menuItems:[],menuIcons:{"خانه":"🏠","کیف پول":"👛","برداشت":"💸","دعوت دوستان":"👥","مأموریت‌ها":"🎯","تاریخچه":"📜","تأیید هویت":"🛡️","تنظیمات":"⚙️"},siteTexts:{}});
+
+
+  useEffect(()=>{
+    request('/site-settings')
+      .then(data=>setSiteSettings(prev=>({...prev,...(data.settings||{})})))
+      .catch(()=>{});
+  },[]);
 
   async function loadUser(t){
     const [me,w,h,r,m,wd]=await Promise.all([
@@ -99,13 +107,14 @@ export default function App(){
   }
 
   async function loadAdmin(t){
-    const [u,s,m,w,k]=await Promise.all([
+    const [u,s,m,w,k,settings]=await Promise.all([
       request('/admin/users',t),request('/admin/stats',t),
       request('/admin/missions',t),request('/admin/withdrawals',t),
-      request('/admin/kyc',t)
+      request('/admin/kyc',t),request('/admin/settings',t)
     ]);
     setAdminUsers(u.users||[]);setStats(s);setAdminMissions(m.missions||[]);
     setAdminWithdrawals(w.withdrawals||[]);setAdminKyc(k.submissions||[]);
+    setSiteSettings(prev=>({...prev,...(settings.settings||{})}));
   }  async function adminAction(path,body){
     try{
       await request(path,adminToken,{method:'POST',body:JSON.stringify(body)});
@@ -204,6 +213,56 @@ export default function App(){
       <button className="submit" onClick={enterAdmin}>تازه‌سازی اطلاعات</button>
     </section>
     <section className="panel">
+      <h2>تنظیمات ظاهری سایت</h2>
+      <label>نام سایت</label>
+      <input value={siteSettings.siteName||""} onChange={e=>setSiteSettings(v=>({...v,siteName:e.target.value}))}/>
+      <label>عنوان اصلی</label>
+      <input value={siteSettings.siteTitle||""} onChange={e=>setSiteSettings(v=>({...v,siteTitle:e.target.value}))}/>
+      <label>توضیحات سایت</label>
+      <textarea value={siteSettings.siteDescription||""} onChange={e=>setSiteSettings(v=>({...v,siteDescription:e.target.value}))}/>
+      <label>لینک تصویر لوگو</label>
+      <input value={siteSettings.siteLogo||""} onChange={e=>setSiteSettings(v=>({...v,siteLogo:e.target.value}))}/>
+      <label>رنگ اصلی</label>
+      <input type="color" value={siteSettings.primaryColor||"#c6a84b"} onChange={e=>setSiteSettings(v=>({...v,primaryColor:e.target.value}))}/>
+      <label>حالت نمایش</label>
+      <select value={siteSettings.theme||"dark"} onChange={e=>setSiteSettings(v=>({...v,theme:e.target.value}))}>
+        <option value="dark">شب</option>
+        <option value="light">روز</option>
+        <option value="auto">خودکار</option>
+      </select>
+      <label>اندازه فونت</label>
+      <input type="number" min="12" max="24" value={siteSettings.fontSize||16} onChange={e=>setSiteSettings(v=>({...v,fontSize:Number(e.target.value)}))}/>
+      <button className="submit" onClick={async()=>{
+        try{
+          const r=await request("/admin/settings",adminToken,{method:"PATCH",body:JSON.stringify(siteSettings)});
+          setSiteSettings(v=>({...v,...(r.settings||{})}));
+          setMessage(r.message||"تنظیمات ذخیره شد.");
+        }catch(e){setMessage(e.message);}
+      }}>ذخیره تنظیمات سایت</button>
+    </section>
+    
+    <section className="panel">
+      <h2>مدیریت منوی سایت</h2>
+      <p>ترتیب نمایش گزینه‌ها را تنظیم کن یا گزینه‌های موجود را اضافه و حذف کن.</p>
+      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map((item,index)=><div className="coin" key={item}>
+        <strong>{item}</strong>
+        <select value={siteSettings.menuIcons?.[item]||"📌"} onChange={e=>setSiteSettings(v=>({...v,menuIcons:{...(v.menuIcons||{}),[item]:e.target.value}}))}>
+          {["🏠","👛","💸","👥","🎯","📜","🛡️","⚙️","💱","🔔","📊","⭐","📩","🌐","📌"].map(icon=><option key={icon} value={icon}>{icon}</option>)}
+        </select>
+        <div>
+          <button type="button" disabled={index===0} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index-1],a[index]]=[a[index],a[index-1]];return {...v,menuItems:a};})}>↑</button>
+          <button type="button" disabled={index===((siteSettings.menuItems?.length||8)-1)} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index+1],a[index]]=[a[index],a[index+1]];return {...v,menuItems:a};})}>↓</button>
+          <button type="button" onClick={()=>setSiteSettings(v=>({...v,menuItems:(v.menuItems?.length?[...v.menuItems]:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter((_,i)=>i!==index)}))}>حذف</button>
+        </div>
+      </div>)}
+      <select id="add-site-menu-item" defaultValue="">
+        <option value="">افزودن گزینه موجود...</option>
+        {['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'].filter(x=>!(siteSettings.menuItems||[]).includes(x)).map(x=><option key={x} value={x}>{x}</option>)}
+      </select>
+      <button type="button" onClick={()=>{const el=document.getElementById('add-site-menu-item');if(el?.value){setSiteSettings(v=>({...v,menuItems:[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']),el.value]}));el.value='';}}}>افزودن گزینه</button>
+      <button className="submit" onClick={async()=>{try{const r=await request('/admin/settings',adminToken,{method:'PATCH',body:JSON.stringify({menuItems:siteSettings.menuItems||['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'],menuIcons:siteSettings.menuIcons||{}})});setMessage(r.message||'منو ذخیره شد.');}catch(e){setMessage(e.message);}}}>ذخیره منو</button>
+    </section>
+<section className="panel">
       <h2>کاربران</h2>
       {adminUsers.map(u=><div className="coin" key={u.id}>
         <div><strong>{u.name}</strong><small>{u.email}</small></div>
@@ -249,8 +308,8 @@ export default function App(){
     </section>
     <p>{message}</p>
   </main>;  if(!token)return <main className="app" dir="rtl">
-    <div className="logo" onClick={openAdmin} role="button" style={{cursor:'pointer'}}>◈</div>
-    <h1>CRYPTO WALLET</h1>
+    <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/>:"◈"}</div>
+    <h1>{siteSettings.siteName||"CRYPTO WALLET"}</h1>
     <p className="subtitle">کیف پول دیجیتال شما</p>
     {adminStep>0?<section className="auth">
       <h2>{adminStep===1?'مرحله اول مدیریت':'مرحله دوم مدیریت'}</h2>
@@ -291,11 +350,11 @@ export default function App(){
     <p>{message}</p>
   </main>;
 
-  return <main className="app dashboard" dir="rtl">
+  return <main className="app dashboard" dir="rtl" style={{'--site-primary':siteSettings.primaryColor||'#c6a84b',fontFamily:siteSettings.fontFamily==='system'?'Arial,Tahoma,sans-serif':siteSettings.fontFamily,fontSize:(Number(siteSettings.fontSize)||16)+'px',background:siteSettings.theme==='light'?'#f5f5f5':undefined,color:siteSettings.theme==='light'?'#222':undefined}}>
     <header className="topbar">
       <div className="brand">
-        <span className="logo" onClick={openAdmin} role="button" style={{cursor:'pointer'}}>◈</span>
-        <strong>CRYPTO WALLET</strong>
+        <span className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/>:"◈"}</span>
+        <strong>{siteSettings.siteName||"CRYPTO WALLET"}</strong>
       </div>
       <button className="iconbtn" onClick={refreshUser}>⟳</button>
     </header>
@@ -415,8 +474,8 @@ export default function App(){
     </section>}
 
     <nav className="bottom-nav">
-      {['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'].map(p=>
-        <button key={p} onClick={()=>setPage(p)}>{p}</button>
+      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
+        <button key={p} onClick={()=>setPage(p)}><span className="nav-icon">{siteSettings.menuIcons?.[p]||"📌"}</span><small>{p}</small></button>
       )}
     </nav>
     <p className="notice">CRYPTO WALLET • نسخه آزمایشی</p>

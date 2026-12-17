@@ -264,6 +264,16 @@ async function handleApi(req, env) {
 
   if (!DB) return json({ message: 'اتصال دیتابیس برقرار نیست.' }, 500);
 
+  if (method === 'GET' && path === '/api/site-settings') {
+    const all = await getSettings(DB);
+    const keys = ['siteName','siteLogo','siteTitle','siteDescription','theme','primaryColor','fontFamily','fontSize','menuItems','menuIcons','siteTexts'];
+    const settings = {};
+    for (const key of keys) {
+      if (all[key] !== undefined) settings[key] = all[key];
+    }
+    return json({ settings });
+  }
+
   if (method === 'GET' && path === '/api/health') {
     return json({ ok: true, service: 'crypto-wallet-api', time: now() });
   }
@@ -926,6 +936,17 @@ async function handleApi(req, env) {
         }
         settings.referralReward = value;
         await saveSetting(DB, 'referralReward', value);
+      }
+
+      const allowedSiteKeys = ["siteName","siteLogo","siteTitle","siteDescription","theme","primaryColor","fontFamily","fontSize","menuItems","menuIcons","siteTexts"];
+      for (const key of allowedSiteKeys) {
+        if (body[key] !== undefined) {
+          const value = body[key];
+          if (JSON.stringify(value).length > 20000) {
+            return json({ message: "حجم تنظیمات بیش از حد مجاز است." }, 400);
+          }
+          await saveSetting(DB, key, value);
+        }
       }
 
       if (body.missionDefaultReward !== undefined) {
