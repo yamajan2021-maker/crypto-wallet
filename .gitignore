@@ -33,3 +33,10 @@ server/*.backup.js
 src/*.backup.*
 src/App.jsxcd
 src/App.backup2.jsx
+
+# Private backups and migration files
+crypto-wallet-backup.tar.gz
+server/users-migration*
+wrangler.jsonc.backup
+src/App.jsx.backup
+cloudflare/*.backup

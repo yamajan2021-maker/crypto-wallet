@@ -1,7 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import './App.css';
 
-const API='http://127.0.0.1:3000/api';
+const API='/api';
 
 async function request(path,token='',options={}){
   const r=await fetch(API+path,{

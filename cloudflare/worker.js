@@ -1,0 +1,966 @@
+import bcrypt from 'bcryptjs';
+
+const ISSUER = 'crypto-wallet-api';
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+};
+
+const now = () => new Date().toISOString();
+const id = (p = '') => p + crypto.randomUUID().replace(/-/g, '').slice(0, 18);
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status,
+  headers: { ...CORS, 'Content-Type': 'application/json' }
+});
+
+function parseJSON(value, fallback = {}) {
+  try { return JSON.parse(value || '{}'); }
+  catch { return fallback; }
+}
+
+async function readBody(req) {
+  try {
+    const text = await req.text();
+    if (text.length > 1048576) return null;
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return null;
+  }
+}
+
+function fromRow(r) {
+  if (!r) return null;
+  const extra = parseJSON(r.extra_json);
+  return {
+    ...extra,
+    id: r.id,
+    name: r.name,
+    email: r.email,
+    passwordHash: r.password_hash,
+    kycStatus: r.kyc_status || 'not_verified',
+    balance: Number(r.balance || 0),
+    referralCode: r.referral_code,
+    referredBy: r.referred_by,
+    profilePhoto: r.profile_photo || '',
+    missionStarts: parseJSON(r.mission_starts),
+    createdAt: r.created_at,
+    status: extra.status || 'active'
+  };
+}
+
+function publicUser(u) {
+  if (!u) return null;
+  const { passwordHash, password, ...safe } = u;
+  return {
+    ...safe,
+    balance: Number(u.balance || 0),
+    kycStatus: u.kycStatus || 'not_verified',
+    status: u.status || 'active'
+  };
+}
+
+async function findUser(DB, id) {
+  const r = await DB.prepare('SELECT * FROM users WHERE id = ?').bind(id).first();
+  return fromRow(r);
+}
+
+async function findEmail(DB, email) {
+  const r = await DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first();
+  return fromRow(r);
+}
+
+async function saveUser(DB, u) {
+  const extra = { status: u.status || 'active' };
+  await DB.prepare(
+    `UPDATE users SET name=?, kyc_status=?, balance=?, referral_code=?,
+    referred_by=?, profile_photo=?, mission_starts=?, extra_json=? WHERE id=?`
+  ).bind(
+    u.name, u.kycStatus || 'not_verified', Number(u.balance || 0),
+    u.referralCode || null, u.referredBy || null,
+    u.profilePhoto || '', JSON.stringify(u.missionStarts || {}),
+    JSON.stringify(extra), u.id
+  ).run();
+}
+
+async function getItems(DB, table) {
+  const result = await DB.prepare(`SELECT data_json FROM ${table}`).all();
+  return (result.results || []).map(x => parseJSON(x.data_json, {}));
+}
+
+async function getSettings(DB) {
+  const rows = await DB.prepare('SELECT setting_key, setting_value FROM app_settings').all();
+  const settings = { referralReward: 2, missionDefaultReward: 2, currency: 'USDT' };
+  for (const r of rows.results || []) {
+    settings[r.setting_key] = parseJSON(r.setting_value, r.setting_value);
+  }
+  return settings;
+}
+
+async function saveSetting(DB, key, value) {
+  await DB.prepare(
+    'INSERT INTO app_settings (setting_key, setting_value) VALUES (?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value=excluded.setting_value'
+  ).bind(key, JSON.stringify(value)).run();
+}
+
+function bytesToBase64(bytes) {
+  let s = '';
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function base64ToBytes(s) {
+  s = s.replace(/-/g, '+').replace(/_/g, '/');
+  s += '='.repeat((4 - s.length % 4) % 4);
+  return Uint8Array.from(atob(s), c => c.charCodeAt(0));
+}
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+async function signToken(payload, secret, seconds) {
+  const header = bytesToBase64(encoder.encode(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));
+  const body = bytesToBase64(encoder.encode(JSON.stringify({
+    ...payload,
+    iss: ISSUER,
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + seconds
+  })));
+  const content = header + '.' + body;
+  const key = await crypto.subtle.importKey(
+    'raw', encoder.encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, encoder.encode(content));
+  return content + '.' + bytesToBase64(new Uint8Array(signature));
+}
+
+async function verifyToken(token, secret) {
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return null;
+    const content = parts[0] + '.' + parts[1];
+    const key = await crypto.subtle.importKey(
+      'raw', encoder.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']
+    );
+    const valid = await crypto.subtle.verify(
+      'HMAC', key, base64ToBytes(parts[2]), encoder.encode(content)
+    );
+    if (!valid) return null;
+    const payload = JSON.parse(decoder.decode(base64ToBytes(parts[1])));
+    if (payload.iss !== ISSUER || payload.exp <= Date.now() / 1000) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function getBearer(req) {
+  const h = req.headers.get('Authorization') || '';
+  return h.startsWith('Bearer ') ? h.slice(7) : '';
+}
+
+async function authenticate(req, env, role) {
+  const secret = env.JWT_SECRET;
+  if (!secret || secret.length < 32) return null;
+  const payload = await verifyToken(getBearer(req), secret);
+  if (!payload || payload.role !== role) return null;
+  return payload;
+}
+
+async function getUserItems(DB, table, userId) {
+  const result = await DB.prepare(
+    `SELECT data_json FROM ${table} WHERE user_id=? ORDER BY rowid DESC`
+  ).bind(userId).all();
+  return (result.results || []).map(x => parseJSON(x.data_json, {}));
+}
+
+async function insertItem(DB, table, item, userId) {
+  await DB.prepare(
+    `INSERT INTO ${table} (id, user_id, data_json) VALUES (?, ?, ?)`
+  ).bind(item.id, userId, JSON.stringify(item)).run();
+}
+
+async function getLedger(DB) {
+  return getItems(DB, 'ledger');
+}
+
+async function getMissions(DB) {
+  return getItems(DB, 'missions');
+}
+
+async function getWithdrawals(DB) {
+  return getItems(DB, 'withdrawals');
+}
+
+async function getKyc(DB) {
+  return getItems(DB, 'kyc_submissions');
+}
+
+async function addLedger(DB, user, type, amount, note, eventId) {
+  const n = Number(amount);
+  if (!Number.isFinite(n) || n === 0) throw new Error('مبلغ نامعتبر است.');
+
+  const existing = await DB.prepare(
+    'SELECT id FROM ledger WHERE event_id=?'
+  ).bind(eventId).first();
+
+  if (existing) return false;
+
+  const entry = {
+    id: id('tx_'),
+    eventId,
+    userId: user.id,
+    type,
+    amount: n,
+    currency: 'USDT',
+    note,
+    createdAt: now()
+  };
+
+  const newBalance = Number((Number(user.balance || 0) + n).toFixed(8));
+
+  await DB.batch([
+    DB.prepare(
+      'INSERT INTO ledger (id, event_id, user_id, data_json) VALUES (?, ?, ?, ?)'
+    ).bind(entry.id, eventId, user.id, JSON.stringify(entry)),
+    DB.prepare(
+      'UPDATE users SET balance=? WHERE id=?'
+    ).bind(newBalance, user.id)
+  ]);
+
+  user.balance = newBalance;
+  return true;
+}
+
+async function getAllUsers(DB) {
+  const result = await DB.prepare('SELECT * FROM users ORDER BY created_at DESC').all();
+  return (result.results || []).map(fromRow);
+}
+
+async function requireUser(req, env) {
+  const payload = await authenticate(req, env, 'user');
+  if (!payload) return { error: json({ message: 'ابتدا وارد حساب شوید.' }, 401) };
+  const user = await findUser(env.DB, payload.sub);
+  if (!user || user.status === 'blocked') {
+    return { error: json({ message: 'حساب شما مسدود است.' }, 403) };
+  }
+  return { user };
+}
+
+async function requireAdmin(req, env) {
+  const payload = await authenticate(req, env, 'admin');
+  return payload ? { admin: true } : {
+    error: json({ message: 'ورود مدیر لازم است.' }, 401)
+  };
+}
+
+async function handleApi(req, env) {
+  const DB = env.DB;
+  const url = new URL(req.url);
+  const path = url.pathname;
+  const method = req.method;
+
+  if (!DB) return json({ message: 'اتصال دیتابیس برقرار نیست.' }, 500);
+
+  if (method === 'GET' && path === '/api/health') {
+    return json({ ok: true, service: 'crypto-wallet-api', time: now() });
+  }
+
+  if (method === 'POST' && path === '/api/register') {
+    const body = await readBody(req);
+    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+    const name = String(body.name || '').trim().slice(0, 80);
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    const referralCode = String(body.referralCode || '').trim().toUpperCase();
+
+    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) {
+      return json({ message: 'نام، ایمیل معتبر و رمز حداقل ۸ حرفی وارد کنید.' }, 400);
+    }
+
+    if (await findEmail(DB, email)) {
+      return json({ message: 'این ایمیل قبلاً ثبت شده است.' }, 409);
+    }
+
+    let referrer = null;
+    if (referralCode) {
+      const row = await DB.prepare(
+        'SELECT * FROM users WHERE referral_code=?'
+      ).bind(referralCode).first();
+      referrer = fromRow(row);
+      if (!referrer || referrer.email === email) {
+        return json({ message: 'کد دعوت معتبر نیست.' }, 400);
+      }
+    }
+
+    const user = {
+      id: id('usr_'),
+      name,
+      email,
+      passwordHash: await bcrypt.hash(password, 12),
+      referralCode: crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase(),
+      referredBy: referrer ? referrer.id : null,
+      balance: 0,
+      status: 'active',
+      kycStatus: 'not_verified',
+      profilePhoto: '',
+      missionStarts: {},
+      createdAt: now()
+    };
+
+    try {
+      await DB.prepare(
+        `INSERT INTO users
+        (id,name,email,password_hash,kyc_status,balance,referral_code,referred_by,profile_photo,mission_starts,created_at,extra_json)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
+      ).bind(
+        user.id, user.name, user.email, user.passwordHash,
+        user.kycStatus, 0, user.referralCode, user.referredBy,
+        '', '{}', user.createdAt, JSON.stringify({ status: 'active' })
+      ).run();
+    } catch {
+      return json({ message: 'ثبت‌نام انجام نشد؛ احتمالاً ایمیل قبلاً ثبت شده است.' }, 409);
+    }
+
+    const token = await signToken({ sub: user.id, role: 'user' }, env.JWT_SECRET, 604800);
+    return json({ message: 'ثبت‌نام موفق بود.', token, user: publicUser(user) }, 201);
+  }
+
+  if (method === 'POST' && path === '/api/login') {
+    const body = await readBody(req);
+    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+    const user = await findEmail(DB, email);
+
+    if (!user || !await bcrypt.compare(password, user.passwordHash || '')) {
+      return json({ message: 'ایمیل یا رمز اشتباه است.' }, 401);
+    }
+
+    if (user.status === 'blocked') {
+      return json({ message: 'حساب شما مسدود است.' }, 403);
+    }
+
+    const token = await signToken({ sub: user.id, role: 'user' }, env.JWT_SECRET, 604800);
+    return json({ message: 'ورود موفق بود.', token, user: publicUser(user) });
+  }
+
+  if (method === 'GET' && path === '/api/me') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+    return json({ user: publicUser(auth.user) });
+  }
+
+  if (method === 'PUT' && path === '/api/profile') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+    const body = await readBody(req);
+    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+    const user = auth.user;
+    const name = String(body.name || '').trim().slice(0, 80);
+    const photo = String(body.profilePhoto || '').slice(0, 500000);
+    if (name.length >= 2) user.name = name;
+    if (photo) user.profilePhoto = photo;
+    await saveUser(DB, user);
+
+    return json({ message: 'پروفایل به‌روز شد.', user: publicUser(user) });
+  }
+
+  if (method === 'POST' && path === '/api/kyc') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+    const body = await readBody(req);
+    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+    const fullName = String(body.fullName || body.name || '').trim().slice(0, 120);
+    const country = String(body.country || '').trim().slice(0, 80);
+    const documentNumber = String(body.documentNumber || '').trim().slice(0, 80);
+
+    if (fullName.length < 3 || !country || !documentNumber) {
+      return json({ message: 'نام کامل، کشور و شماره سند را وارد کنید.' }, 400);
+    }
+
+    const pending = await DB.prepare(
+      "SELECT id FROM kyc_submissions WHERE user_id=? AND json_extract(data_json,'$.status')='pending' LIMIT 1"
+    ).bind(auth.user.id).first();
+
+    if (pending) return json({ message: 'درخواست شما در حال بررسی است.' }, 409);
+
+    const submission = {
+      id: id('kyc_'),
+      userId: auth.user.id,
+      fullName,
+      country,
+      documentNumber,
+      status: 'pending',
+      createdAt: now()
+    };
+
+    await insertItem(DB, 'kyc_submissions', submission, auth.user.id);
+    auth.user.kycStatus = 'pending';
+    await saveUser(DB, auth.user);
+
+    return json({ message: 'درخواست احراز هویت ثبت شد.', status: 'pending' }, 201);
+  }
+
+  if (method === 'GET' && path === '/api/wallet') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+    return json({
+      balance: Number(auth.user.balance || 0),
+      currency: 'USDT',
+      deposits: [],
+      notice: 'این نسخه هنوز به بلاکچین وصل نیست.'
+    });
+  }
+
+  if (method === 'GET' && path === '/api/history') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+    return json({ transactions: (await getUserItems(DB, 'ledger', auth.user.id)).slice(0, 100) });
+  }
+
+  if (method === 'GET' && path === '/api/referral') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+    const invited = await DB.prepare(
+      'SELECT COUNT(*) AS total FROM users WHERE referred_by=?'
+    ).bind(auth.user.id).first();
+    const settings = await getSettings(DB);
+    return json({
+      referralCode: auth.user.referralCode,
+      invited: Number(invited?.total || 0),
+      reward: Number(settings.referralReward || 2),
+      currency: 'USDT',
+      note: 'پاداش پس از تأیید احراز هویت کاربر دعوت‌شده پرداخت می‌شود.'
+    });
+  }
+
+  if (method === 'GET' && path === '/api/missions') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+
+    const [missions, ledger] = await Promise.all([getMissions(DB), getLedger(DB)]);
+    return json({
+      missions: missions.filter(m => m.active).map(m => ({
+        id: m.id,
+        title: m.title,
+        description: m.description,
+        videoUrl: m.videoUrl,
+        reward: m.reward,
+        durationSeconds: m.durationSeconds,
+        completed: ledger.some(x => x.eventId === `mission:${m.id}:${auth.user.id}`)
+      }))
+    });
+  }
+
+  let match = path.match(/^\/api\/missions\/([^/]+)\/(start|complete)$/);
+  if (match && method === 'POST') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+
+    const missionId = decodeURIComponent(match[1]);
+    const action = match[2];
+    const missions = await getMissions(DB);
+    const mission = missions.find(m => m.id === missionId && m.active);
+
+    if (!mission) return json({ message: 'مأموریت پیدا نشد.' }, 404);
+
+    const ledger = await getLedger(DB);
+    const eventId = `mission:${mission.id}:${auth.user.id}`;
+
+    if (ledger.some(x => x.eventId === eventId)) {
+      return json({ message: 'این مأموریت قبلاً تکمیل شده است.' }, 409);
+    }
+
+    const user = auth.user;
+    user.missionStarts = user.missionStarts || {};
+
+    if (action === 'start') {
+      const startId = id('start_');
+      user.missionStarts[mission.id] = {
+        startId,
+        startedAt: Date.now()
+      };
+      await saveUser(DB, user);
+      return json({ startId, durationSeconds: mission.durationSeconds });
+    }
+
+    const body = await readBody(req);
+    const start = user.missionStarts[mission.id];
+
+    if (!start || !body || body.startId !== start.startId) {
+      return json({ message: 'ابتدا مأموریت را شروع کنید.' }, 400);
+    }
+
+    if (Date.now() - start.startedAt < Math.max(5, Number(mission.durationSeconds || 30)) * 1000) {
+      return json({ message: 'زمان تماشای ویدیو هنوز تکمیل نشده است.' }, 400);
+    }
+
+    const paid = await addLedger(
+      DB, user, 'mission_reward', mission.reward,
+      `پاداش مأموریت: ${mission.title}`, eventId
+    );
+
+    if (!paid) return json({ message: 'پاداش قبلاً پرداخت شده است.' }, 409);
+
+    delete user.missionStarts[mission.id];
+    await saveUser(DB, user);
+
+    return json({
+      message: 'پاداش به موجودی داخلی اضافه شد.',
+      reward: mission.reward,
+      balance: user.balance
+    });
+  }
+
+  if (method === 'POST' && path === '/api/withdrawals') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+
+    const user = auth.user;
+    if (user.kycStatus !== 'verified') {
+      return json({ message: 'ابتدا احراز هویت شوید.' }, 403);
+    }
+
+    const body = await readBody(req);
+    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+    const amount = Number(body.amount);
+    const address = String(body.address || '').trim();
+    const network = String(body.network || '').trim().slice(0, 30);
+
+    if (!Number.isFinite(amount) || amount <= 0 ||
+        amount > Number(user.balance || 0) ||
+        address.length < 8 || !network) {
+      return json({ message: 'مبلغ، شبکه یا آدرس نامعتبر است.' }, 400);
+    }
+
+    const withdrawal = {
+      id: id('wd_'),
+      userId: user.id,
+      amount,
+      address,
+      network,
+      status: 'pending',
+      createdAt: now()
+    };
+
+    const ledgerEntry = {
+      id: id('tx_'),
+      eventId: `withdrawal-hold:${withdrawal.id}`,
+      userId: user.id,
+      type: 'withdrawal_hold',
+      amount: -amount,
+      currency: 'USDT',
+      note: 'مبلغ در انتظار تأیید برداشت',
+      createdAt: now()
+    };
+
+    const newBalance = Number((user.balance - amount).toFixed(8));
+
+    await DB.batch([
+      DB.prepare(
+        'INSERT INTO withdrawals (id,user_id,data_json) VALUES (?,?,?)'
+      ).bind(withdrawal.id, user.id, JSON.stringify(withdrawal)),
+      DB.prepare(
+        'INSERT INTO ledger (id,event_id,user_id,data_json) VALUES (?,?,?,?)'
+      ).bind(ledgerEntry.id, ledgerEntry.eventId, user.id, JSON.stringify(ledgerEntry)),
+      DB.prepare(
+        'UPDATE users SET balance=? WHERE id=?'
+      ).bind(newBalance, user.id)
+    ]);
+
+    return json({
+      message: 'درخواست برداشت ثبت شد.',
+      withdrawal
+    }, 201);
+  }
+
+  if (method === 'GET' && path === '/api/withdrawals') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+    return json({
+      withdrawals: await getUserItems(DB, 'withdrawals', auth.user.id)
+    });
+  }
+
+  if (method === 'POST' && path === '/api/admin/gate') {
+    const body = await readBody(req);
+    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+    if (String(body.password || body.gatePassword || '') !== env.ADMIN_GATE_PASSWORD) {
+      return json({ message: 'رمز مرحله اول اشتباه است.' }, 401);
+    }
+
+    const gateToken = await signToken(
+      { sub: 'admin-gate', role: 'admin-gate' },
+      env.JWT_SECRET, 300
+    );
+
+    return json({ message: 'مرحله اول موفق بود.', gateToken });
+  }
+
+  if (method === 'POST' && path === '/api/admin/login') {
+    const body = await readBody(req);
+    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+    const gate = await verifyToken(String(body.gateToken || ''), env.JWT_SECRET);
+    if (!gate || gate.role !== 'admin-gate' || gate.sub !== 'admin-gate') {
+      return json({ message: 'ابتدا مرحله اول را تکمیل کنید یا دوباره وارد شوید.' }, 401);
+    }
+
+    const email = String(body.email || '').trim().toLowerCase();
+    const password = String(body.password || '');
+
+    if (
+      email !== String(env.ADMIN_EMAIL || '').trim().toLowerCase() ||
+      password !== env.ADMIN_PASSWORD
+    ) {
+      return json({ message: 'ایمیل یا رمز مدیر اشتباه است.' }, 401);
+    }
+
+    const token = await signToken(
+      { sub: 'admin', role: 'admin' },
+      env.JWT_SECRET, 1800
+    );
+
+    return json({ message: 'ورود مدیر موفق بود.', token });
+  }
+
+  if (path.startsWith('/api/admin/')) {
+    const auth = await requireAdmin(req, env);
+    if (auth.error) return auth.error;
+
+    if (method === 'GET' && path === '/api/admin/users') {
+      const users = await getAllUsers(DB);
+      return json({ users: users.map(publicUser) });
+    }
+
+    if (method === 'GET' && path === '/api/admin/stats') {
+      const [users, kyc, withdrawals, missions, ledger] = await Promise.all([
+        DB.prepare('SELECT COUNT(*) AS n FROM users').first(),
+        getKyc(DB),
+        getWithdrawals(DB),
+        getMissions(DB),
+        DB.prepare('SELECT COUNT(*) AS n FROM ledger').first()
+      ]);
+
+      return json({
+        users: Number(users?.n || 0),
+        pendingKyc: kyc.filter(x => x.status === 'pending').length,
+        pendingWithdrawals: withdrawals.filter(x => x.status === 'pending').length,
+        activeMissions: missions.filter(x => x.active).length,
+        ledgerEntries: Number(ledger?.n || 0)
+      });
+    }
+
+    if (method === 'GET' && path === '/api/admin/kyc') {
+      return json({ submissions: await getKyc(DB) });
+    }
+
+    let kycMatch = path.match(/^\/api\/admin\/kyc\/([^/]+)\/review$/);
+    if (method === 'POST' && kycMatch) {
+      const body = await readBody(req);
+      if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+      const submissions = await getKyc(DB);
+      const sub = submissions.find(x => x.id === decodeURIComponent(kycMatch[1]));
+
+      if (!sub || sub.status !== 'pending') {
+        return json({ message: 'درخواست پیدا نشد یا قبلاً بررسی شده است.' }, 404);
+      }
+
+      const action = String(body.action || '');
+      if (!['approve', 'reject'].includes(action)) {
+        return json({ message: 'عملیات نامعتبر است.' }, 400);
+      }
+
+      const user = await findUser(DB, sub.userId);
+      if (!user) return json({ message: 'کاربر پیدا نشد.' }, 404);
+
+      sub.status = action === 'approve' ? 'approved' : 'rejected';
+      sub.reviewedAt = now();
+
+      user.kycStatus = action === 'approve' ? 'verified' : 'rejected';
+
+      const statements = [
+        DB.prepare('UPDATE kyc_submissions SET data_json=? WHERE id=?')
+          .bind(JSON.stringify(sub), sub.id),
+        DB.prepare('UPDATE users SET kyc_status=? WHERE id=?')
+          .bind(user.kycStatus, user.id)
+      ];
+
+      if (action === 'approve' && user.referredBy) {
+        const referrer = await findUser(DB, user.referredBy);
+        if (referrer) {
+          const settings = await getSettings(DB);
+          const eventId = `referral:${user.id}`;
+          const exists = await DB.prepare(
+            'SELECT id FROM ledger WHERE event_id=?'
+          ).bind(eventId).first();
+
+          if (!exists) {
+            const reward = Number(settings.referralReward || 2);
+            const entry = {
+              id: id('tx_'), eventId, userId: referrer.id,
+              type: 'referral_reward', amount: reward,
+              currency: 'USDT', note: 'پاداش دعوت کاربر تأییدشده',
+              createdAt: now()
+            };
+            statements.push(
+              DB.prepare('INSERT INTO ledger (id,event_id,user_id,data_json) VALUES (?,?,?,?)')
+                .bind(entry.id, eventId, referrer.id, JSON.stringify(entry)),
+              DB.prepare('UPDATE users SET balance=ROUND(balance+?,8) WHERE id=?')
+                .bind(reward, referrer.id)
+            );
+          }
+        }
+      }
+
+      await DB.batch(statements);
+      return json({
+        message: action === 'approve' ? 'احراز هویت تأیید شد.' : 'درخواست رد شد.'
+      });
+    }
+
+    let statusMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/status$/);
+    if (method === 'POST' && statusMatch) {
+      const body = await readBody(req);
+      if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+      const user = await findUser(DB, decodeURIComponent(statusMatch[1]));
+      if (!user) return json({ message: 'کاربر پیدا نشد.' }, 404);
+
+      const status = String(body.status || '');
+      if (!['active', 'suspended'].includes(status)) {
+        return json({ message: 'وضعیت نامعتبر است.' }, 400);
+      }
+
+      user.status = status;
+      await saveUser(DB, user);
+      return json({ message: 'وضعیت کاربر تغییر کرد.' });
+    }
+
+    if (method === 'POST' && path === '/api/admin/missions') {
+      const body = await readBody(req);
+      if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+      const title = String(body.title || '').trim().slice(0, 150);
+      const reward = Number(body.reward);
+      const durationSeconds = Number(body.durationSeconds || 30);
+
+      if (!title || !Number.isFinite(reward) || reward <= 0 ||
+          !Number.isFinite(durationSeconds) || durationSeconds < 5 ||
+          durationSeconds > 86400) {
+        return json({ message: 'عنوان، پاداش یا زمان نامعتبر است.' }, 400);
+      }
+
+      const mission = {
+        id: id('mission_'),
+        title,
+        description: String(body.description || '').slice(0, 1000),
+        videoUrl: String(body.videoUrl || '').slice(0, 2000),
+        reward,
+        durationSeconds,
+        active: body.active !== false,
+        createdAt: now()
+      };
+
+      await DB.prepare(
+        'INSERT INTO missions (id,data_json) VALUES (?,?)'
+      ).bind(mission.id, JSON.stringify(mission)).run();
+
+      return json({ message: 'مأموریت ساخته شد.', mission }, 201);
+    }
+
+    let missionMatch = path.match(/^\/api\/admin\/missions\/([^/]+)$/);
+    if (method === 'PATCH' && missionMatch) {
+      const body = await readBody(req);
+      if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+      const missionId = decodeURIComponent(missionMatch[1]);
+      const row = await DB.prepare(
+        'SELECT data_json FROM missions WHERE id=?'
+      ).bind(missionId).first();
+
+      if (!row) return json({ message: 'مأموریت پیدا نشد.' }, 404);
+
+      const mission = parseJSON(row.data_json);
+      if (body.title !== undefined) {
+        mission.title = String(body.title).trim().slice(0, 150);
+      }
+      if (body.description !== undefined) {
+        mission.description = String(body.description).slice(0, 1000);
+      }
+      if (body.videoUrl !== undefined) {
+        mission.videoUrl = String(body.videoUrl).slice(0, 2000);
+      }
+      if (body.reward !== undefined) {
+        const reward = Number(body.reward);
+        if (!Number.isFinite(reward) || reward <= 0) {
+          return json({ message: 'مقدار پاداش نامعتبر است.' }, 400);
+        }
+        mission.reward = reward;
+      }
+      if (body.durationSeconds !== undefined) {
+        const duration = Number(body.durationSeconds);
+        if (!Number.isFinite(duration) || duration < 5 || duration > 86400) {
+          return json({ message: 'زمان نامعتبر است.' }, 400);
+        }
+        mission.durationSeconds = duration;
+      }
+      if (body.active !== undefined) mission.active = Boolean(body.active);
+
+      await DB.prepare(
+        'UPDATE missions SET data_json=? WHERE id=?'
+      ).bind(JSON.stringify(mission), missionId).run();
+
+      return json({ message: 'مأموریت ویرایش شد.', mission });
+    }
+
+    if (method === 'GET' && path === '/api/admin/missions') {
+      return json({ missions: await getMissions(DB) });
+    }
+
+    if (method === 'GET' && path === '/api/admin/withdrawals') {
+      return json({ withdrawals: await getWithdrawals(DB) });
+    }
+
+    let withdrawalMatch = path.match(/^\/api\/admin\/withdrawals\/([^/]+)\/review$/);
+    if (method === 'POST' && withdrawalMatch) {
+      const body = await readBody(req);
+      if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+      const withdrawalId = decodeURIComponent(withdrawalMatch[1]);
+      const withdrawals = await getWithdrawals(DB);
+      const withdrawal = withdrawals.find(x => x.id === withdrawalId);
+
+      if (!withdrawal || withdrawal.status !== 'pending') {
+        return json({ message: 'درخواست پیدا نشد یا قبلاً بررسی شده است.' }, 404);
+      }
+
+      const action = String(body.action || '');
+      if (!['approve', 'reject'].includes(action)) {
+        return json({ message: 'عملیات نامعتبر است.' }, 400);
+      }
+
+      const user = await findUser(DB, withdrawal.userId);
+      if (!user) return json({ message: 'کاربر پیدا نشد.' }, 404);
+
+      withdrawal.status = action === 'approve' ? 'approved' : 'rejected';
+      withdrawal.reviewedAt = now();
+
+      const statements = [
+        DB.prepare('UPDATE withdrawals SET data_json=? WHERE id=?')
+          .bind(JSON.stringify(withdrawal), withdrawal.id)
+      ];
+
+      if (action === 'reject') {
+        const eventId = `withdrawal-refund:${withdrawal.id}`;
+        const exists = await DB.prepare(
+          'SELECT id FROM ledger WHERE event_id=?'
+        ).bind(eventId).first();
+
+        if (!exists) {
+          const amount = Number(withdrawal.amount);
+          const entry = {
+            id: id('tx_'),
+            eventId,
+            userId: user.id,
+            type: 'withdrawal_refund',
+            amount,
+            currency: 'USDT',
+            note: 'بازگشت مبلغ درخواست برداشت ردشده',
+            createdAt: now()
+          };
+
+          statements.push(
+            DB.prepare('INSERT INTO ledger (id,event_id,user_id,data_json) VALUES (?,?,?,?)')
+              .bind(entry.id, eventId, user.id, JSON.stringify(entry)),
+            DB.prepare('UPDATE users SET balance=ROUND(balance+?,8) WHERE id=?')
+              .bind(amount, user.id)
+          );
+        }
+      }
+
+      await DB.batch(statements);
+      return json({
+        message: action === 'approve'
+          ? 'درخواست تأیید شد؛ انتقال واقعی باید جداگانه انجام شود.'
+          : 'درخواست رد شد و مبلغ به موجودی داخلی برگشت.'
+      });
+    }
+
+    if (method === 'GET' && path === '/api/admin/ledger') {
+      const result = await DB.prepare(
+        'SELECT data_json FROM ledger ORDER BY rowid DESC LIMIT 500'
+      ).all();
+
+      return json({
+        ledger: (result.results || []).map(x => parseJSON(x.data_json))
+      });
+    }
+
+    if (method === 'GET' && path === '/api/admin/settings') {
+      return json({ settings: await getSettings(DB) });
+    }
+
+    if (method === 'PATCH' && path === '/api/admin/settings') {
+      const body = await readBody(req);
+      if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+      const settings = await getSettings(DB);
+
+      if (body.referralReward !== undefined) {
+        const value = Number(body.referralReward);
+        if (!Number.isFinite(value) || value <= 0 || value > 100) {
+          return json({ message: 'پاداش دعوت نامعتبر است.' }, 400);
+        }
+        settings.referralReward = value;
+        await saveSetting(DB, 'referralReward', value);
+      }
+
+      if (body.missionDefaultReward !== undefined) {
+        const value = Number(body.missionDefaultReward);
+        if (!Number.isFinite(value) || value <= 0 || value > 100) {
+          return json({ message: 'پاداش پیش‌فرض مأموریت نامعتبر است.' }, 400);
+        }
+        settings.missionDefaultReward = value;
+        await saveSetting(DB, 'missionDefaultReward', value);
+      }
+
+      return json({ message: 'تنظیمات ذخیره شد.', settings: await getSettings(DB) });
+    }
+
+    return json({ message: 'مسیر مدیریت پیدا نشد.' }, 404);
+  }
+
+  return json({ message: 'مسیر پیدا نشد.' }, 404);
+}
+
+export default {
+  async fetch(req, env) {
+    if (req.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: CORS });
+    }
+
+    const url = new URL(req.url);
+
+    try {
+      if (url.pathname.startsWith('/api/')) {
+        return await handleApi(req, env);
+      }
+
+      return await env.ASSETS.fetch(req);
+    } catch (error) {
+      console.error('Worker request failed:', error?.message || 'unknown error');
+      return json({ message: 'خطای داخلی سرور رخ داد.' }, 500);
+    }
+  }
+};
