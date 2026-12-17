@@ -35,6 +35,7 @@ export default function App(){
   const [adminToken,setAdminToken]=useState('');
   const [adminStep,setAdminStep]=useState(0);
   const [adminUsers,setAdminUsers]=useState([]);
+  const [adminResetPasswords,setAdminResetPasswords]=useState({});
   const [adminMissions,setAdminMissions]=useState([]);
   const [adminWithdrawals,setAdminWithdrawals]=useState([]);
   const [adminKyc,setAdminKyc]=useState([]);
@@ -274,8 +275,10 @@ export default function App(){
 <section className="panel">
       <h2>کاربران</h2>
       {adminUsers.map(u=><div className="coin" key={u.id}>
-        <div><strong>{u.name}</strong><small>{u.email}</small></div>
+        <div><strong>{u.name}</strong><small>{u.email}</small><small>شناسه: {u.id}</small></div>
         <div className="coin-right"><small>{u.kycStatus}</small><small>{u.balance||0} USDT</small></div>
+        <input type="password" autoComplete="new-password" minLength="8" placeholder="رمز جدید، حداقل ۸ حرف" value={adminResetPasswords[u.id]||''} onChange={e=>setAdminResetPasswords(v=>({...v,[u.id]:e.target.value}))}/>
+        <button onClick={async()=>{const pw=adminResetPasswords[u.id]||'';if(pw.length<8){setMessage('رمز جدید باید حداقل ۸ حرف باشد.');return;}if(!window.confirm('رمز این کاربر تغییر کند؟ نشست‌های قبلی او باطل می‌شود.'))return;try{const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/password',adminToken,{method:'POST',body:JSON.stringify({newPassword:pw})});setMessage(r.message||'رمز تغییر کرد.');setAdminResetPasswords(v=>({...v,[u.id]:''}));}catch(e){setMessage(e.message);}}}>تعیین رمز جدید</button>
         <button onClick={()=>adminAction('/admin/users/'+u.id+'/status',{status:u.status==='blocked'?'active':'blocked'})}>
           {u.status==='blocked'?'فعال‌سازی':'مسدودکردن'}
         </button>

@@ -71,7 +71,12 @@ async function findEmail(DB, email) {
 }
 
 async function saveUser(DB, u) {
-  const extra = { status: u.status || 'active' };
+  const row = await DB.prepare('SELECT extra_json FROM users WHERE id=?').bind(u.id).first();
+  const extra = {
+    ...parseJSON(row?.extra_json),
+    status: u.status || 'active',
+    sessionVersion: Number(u.sessionVersion || 0)
+  };
   await DB.prepare(
     `UPDATE users SET name=?, kyc_status=?, balance=?, referral_code=?,
     referred_by=?, profile_photo=?, mission_starts=?, extra_json=? WHERE id=?`
@@ -243,7 +248,10 @@ async function requireUser(req, env) {
   const payload = await authenticate(req, env, 'user');
   if (!payload) return { error: json({ message: 'ابتدا وارد حساب شوید.' }, 401) };
   const user = await findUser(env.DB, payload.sub);
-  if (!user || user.status === 'blocked') {
+  if (!user || Number(payload.sv || 0) !== Number(user.sessionVersion || 0)) {
+    return { error: json({ message: 'نشست شما باطل شده است؛ دوباره وارد شوید.' }, 401) };
+  }
+  if (user.status === 'blocked' || user.status === 'suspended') {
     return { error: json({ message: 'حساب شما مسدود است.' }, 403) };
   }
   return { user };
@@ -329,13 +337,13 @@ async function handleApi(req, env) {
       ).bind(
         user.id, user.name, user.email, user.passwordHash,
         user.kycStatus, 0, user.referralCode, user.referredBy,
-        '', '{}', user.createdAt, JSON.stringify({ status: 'active' })
+        '', '{}', user.createdAt, JSON.stringify({ status: 'active', sessionVersion: 0 })
       ).run();
     } catch {
       return json({ message: 'ثبت‌نام انجام نشد؛ احتمالاً ایمیل قبلاً ثبت شده است.' }, 409);
     }
 
-    const token = await signToken({ sub: user.id, role: 'user' }, env.JWT_SECRET, 604800);
+    const token = await signToken({ sub: user.id, role: 'user', sv: Number(user.sessionVersion || 0) }, env.JWT_SECRET, 604800);
     return json({ message: 'ثبت‌نام موفق بود.', token, user: publicUser(user) }, 201);
   }
 
@@ -355,7 +363,7 @@ async function handleApi(req, env) {
       return json({ message: 'حساب شما مسدود است.' }, 403);
     }
 
-    const token = await signToken({ sub: user.id, role: 'user' }, env.JWT_SECRET, 604800);
+    const token = await signToken({ sub: user.id, role: 'user', sv: Number(user.sessionVersion || 0) }, env.JWT_SECRET, 604800);
     return json({ message: 'ورود موفق بود.', token, user: publicUser(user) });
   }
 
@@ -739,6 +747,26 @@ async function handleApi(req, env) {
       return json({
         message: action === 'approve' ? 'احراز هویت تأیید شد.' : 'درخواست رد شد.'
       });
+    }
+
+    let passwordMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/password$/);
+    if (method === 'POST' && passwordMatch) {
+      const body = await readBody(req);
+      if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+      const newPassword = String(body.newPassword || '');
+      if (newPassword.length < 8 || newPassword.length > 128) {
+        return json({ message: 'رمز جدید باید حداقل ۸ و حداکثر ۱۲۸ حرف باشد.' }, 400);
+      }
+      const userId = decodeURIComponent(passwordMatch[1]);
+      const user = await findUser(DB, userId);
+      if (!user) return json({ message: 'کاربر پیدا نشد.' }, 404);
+      const row = await DB.prepare('SELECT extra_json FROM users WHERE id=?').bind(userId).first();
+      const sessionVersion = Number(user.sessionVersion || 0) + 1;
+      const extra = { ...parseJSON(row?.extra_json), status: user.status || 'active', sessionVersion };
+      const passwordHash = await bcrypt.hash(newPassword, 12);
+      await DB.prepare('UPDATE users SET password_hash=?, extra_json=? WHERE id=?')
+        .bind(passwordHash, JSON.stringify(extra), userId).run();
+      return json({ message: 'رمز جدید ثبت شد و نشست‌های قبلی کاربر باطل شدند.' });
     }
 
     let statusMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/status$/);
