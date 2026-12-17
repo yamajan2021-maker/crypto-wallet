@@ -610,7 +610,9 @@ async function handleApi(req, env) {
     const body = await readBody(req);
     if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
 
-    const gate = await verifyToken(String(body.gateToken || ''), env.JWT_SECRET);
+    const authHeader = req.headers.get('Authorization') || '';
+    const gateToken = body.gateToken || authHeader.replace(/^Bearer\s+/i, '');
+    const gate = await verifyToken(String(gateToken), env.JWT_SECRET);
     if (!gate || gate.role !== 'admin-gate' || gate.sub !== 'admin-gate') {
       return json({ message: 'ابتدا مرحله اول را تکمیل کنید یا دوباره وارد شوید.' }, 401);
     }
