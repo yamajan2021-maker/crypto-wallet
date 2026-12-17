@@ -40,3 +40,6 @@ server/users-migration*
 wrangler.jsonc.backup
 src/App.jsx.backup
 cloudflare/*.backup
+
+# Local safety backups
+*.backup

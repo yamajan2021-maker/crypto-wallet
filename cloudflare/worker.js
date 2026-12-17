@@ -199,6 +199,9 @@ async function getWithdrawals(DB) {
   return getItems(DB, 'withdrawals');
 }
 
+async function getDeposits(DB) {
+  return getItems(DB, 'deposits');
+}
 async function getKyc(DB) {
   return getItems(DB, 'kyc_submissions');
 }
@@ -432,7 +435,7 @@ async function handleApi(req, env) {
     return json({
       balance: Number(auth.user.balance || 0),
       currency: 'USDT',
-      deposits: [],
+      deposits: await getUserItems(DB, 'deposits', auth.user.id),
       notice: 'این نسخه هنوز به بلاکچین وصل نیست.'
     });
   }
@@ -534,6 +537,49 @@ async function handleApi(req, env) {
       message: 'پاداش به موجودی داخلی اضافه شد.',
       reward: mission.reward,
       balance: user.balance
+    });
+  }
+
+
+  if (method === 'POST' && path === '/api/deposits') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+
+    const body = await readBody(req);
+    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+    const amountText = String(body.amount || '').trim();
+    const amount = Number(amountText);
+    const methodName = String(body.method || '').trim().slice(0, 40);
+    const network = String(body.network || '').trim().slice(0, 30);
+    const reference = String(body.reference || '').trim().slice(0, 160);
+
+    if (!/^\d+(?:\.\d{1,8})?$/.test(amountText) ||
+        !Number.isFinite(amount) || amount <= 0 || amount > 1000000000 ||
+        !methodName || !network || reference.length < 3) {
+      return json({ message: 'مبلغ، روش، شبکه و شماره پیگیری را درست وارد کنید.' }, 400);
+    }
+
+    const deposit = {
+      id: id('dp_'),
+      userId: auth.user.id,
+      amount,
+      method: methodName,
+      network,
+      reference,
+      status: 'pending',
+      createdAt: now()
+    };
+
+    await insertItem(DB, 'deposits', deposit, auth.user.id);
+    return json({ message: 'درخواست واریز ثبت شد و منتظر بررسی مدیر است.', deposit }, 201);
+  }
+
+  if (method === 'GET' && path === '/api/deposits') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+    return json({
+      deposits: await getUserItems(DB, 'deposits', auth.user.id)
     });
   }
 
@@ -868,6 +914,79 @@ async function handleApi(req, env) {
       return json({ missions: await getMissions(DB) });
     }
 
+
+    if (method === 'GET' && path === '/api/admin/deposits') {
+      return json({ deposits: await getDeposits(DB) });
+    }
+
+    const depositMatch = path.match(/^\/api\/admin\/deposits\/([^/]+)\/review$/);
+    if (method === 'POST' && depositMatch) {
+      const body = await readBody(req);
+      if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+
+      const depositId = decodeURIComponent(depositMatch[1]);
+      const deposit = (await getDeposits(DB)).find(x => x.id === depositId);
+      if (!deposit || deposit.status !== 'pending') {
+        return json({ message: 'درخواست پیدا نشد یا قبلاً بررسی شده است.' }, 404);
+      }
+
+      const action = String(body.action || '');
+      if (!['approve', 'reject'].includes(action)) {
+        return json({ message: 'عملیات نامعتبر است.' }, 400);
+      }
+
+      if (action === 'reject') {
+        deposit.status = 'rejected';
+        deposit.reviewedAt = now();
+        const result = await DB.prepare(
+          "UPDATE deposits SET data_json=? WHERE id=? AND json_extract(data_json,'$.status')='pending'"
+        ).bind(JSON.stringify(deposit), deposit.id).run();
+        if (!result.meta || result.meta.changes !== 1) {
+          return json({ message: 'این درخواست قبلاً بررسی شده است.' }, 409);
+        }
+        return json({ message: 'درخواست واریز رد شد.' });
+      }
+
+      const amount = Number(deposit.amount);
+      if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000000) {
+        return json({ message: 'مبلغ درخواست نامعتبر است.' }, 400);
+      }
+
+      const user = await findUser(DB, deposit.userId);
+      if (!user) return json({ message: 'کاربر پیدا نشد.' }, 404);
+
+      const eventId = 'deposit:' + deposit.id;
+      deposit.status = 'approved';
+      deposit.reviewedAt = now();
+
+      const entry = {
+        id: id('tx_'),
+        eventId,
+        userId: user.id,
+        type: 'deposit_credit',
+        amount,
+        currency: 'USDT',
+        note: 'تأیید درخواست واریز توسط مدیر',
+        createdAt: now()
+      };
+
+      const result = await DB.batch([
+        DB.prepare("UPDATE users SET balance=ROUND(balance+?,8) WHERE id=? AND EXISTS(SELECT 1 FROM deposits WHERE id=? AND json_extract(data_json,'$.status')='pending') AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
+          .bind(amount, user.id, deposit.id, eventId),
+        DB.prepare("INSERT INTO ledger (id,event_id,user_id,data_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM deposits WHERE id=? AND json_extract(data_json,'$.status')='pending') AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
+          .bind(entry.id, eventId, user.id, JSON.stringify(entry), deposit.id, eventId),
+        DB.prepare("UPDATE deposits SET data_json=? WHERE id=? AND json_extract(data_json,'$.status')='pending'")
+          .bind(JSON.stringify(deposit), deposit.id)
+      ]);
+
+      if (!result[0].meta || result[0].meta.changes !== 1 ||
+          !result[1].meta || result[1].meta.changes !== 1 ||
+          !result[2].meta || result[2].meta.changes !== 1) {
+        return json({ message: 'تأیید انجام نشد؛ درخواست احتمالاً قبلاً بررسی شده است.' }, 409);
+      }
+
+      return json({ message: 'واریز تأیید شد و موجودی داخلی کاربر افزایش یافت.' });
+    }
     if (method === 'GET' && path === '/api/admin/withdrawals') {
       return json({ withdrawals: await getWithdrawals(DB) });
     }

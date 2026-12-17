@@ -38,6 +38,7 @@ export default function App(){
   const [adminResetPasswords,setAdminResetPasswords]=useState({});
   const [adminMissions,setAdminMissions]=useState([]);
   const [adminWithdrawals,setAdminWithdrawals]=useState([]);
+  const [adminDeposits,setAdminDeposits]=useState([]);
   const [adminKyc,setAdminKyc]=useState([]);
   const [stats,setStats]=useState(null);
   const [wallet,setWallet]=useState(null);
@@ -45,6 +46,11 @@ export default function App(){
   const [referral,setReferral]=useState(null);
   const [missions,setMissions]=useState([]);
   const [withdrawals,setWithdrawals]=useState([]);
+  const [deposits,setDeposits]=useState([]);
+  const [depositAmount,setDepositAmount]=useState('');
+  const [depositMethod,setDepositMethod]=useState('انتقال دستی');
+  const [depositNetwork,setDepositNetwork]=useState('TRC20');
+  const [depositReference,setDepositReference]=useState('');
   const [kycName,setKycName]=useState('');
   const [country,setCountry]=useState('');
   const [documentNumber,setDocumentNumber]=useState('');
@@ -81,7 +87,7 @@ export default function App(){
       request('/me',t),request('/wallet',t),request('/history',t),
       request('/referral',t),request('/missions',t),request('/withdrawals',t)
     ]);
-    setUser(me.user);setWallet(w);setHistory(h.transactions||[]);
+    setUser(me.user);setWallet(w);setDeposits(w.deposits||[]);setHistory(h.transactions||[]);
     setReferral(r);setMissions(m.missions||[]);setWithdrawals(wd.withdrawals||[]);
     setProfileName(me.user.name||'');setProfilePhoto(me.user.profilePhoto||'');
   }
@@ -117,13 +123,13 @@ export default function App(){
   }
 
   async function loadAdmin(t){
-    const [u,s,m,w,k,settings]=await Promise.all([
+    const [u,s,m,w,d,k,settings]=await Promise.all([
       request('/admin/users',t),request('/admin/stats',t),
-      request('/admin/missions',t),request('/admin/withdrawals',t),
+      request('/admin/missions',t),request('/admin/withdrawals',t),request('/admin/deposits',t),
       request('/admin/kyc',t),request('/admin/settings',t)
     ]);
     setAdminUsers(u.users||[]);setStats(s);setAdminMissions(m.missions||[]);
-    setAdminWithdrawals(w.withdrawals||[]);setAdminKyc(k.submissions||[]);
+    setAdminWithdrawals(w.withdrawals||[]);setAdminDeposits(d.deposits||[]);setAdminKyc(k.submissions||[]);
     setSiteSettings(prev=>({...prev,...(settings.settings||{})}));
   }  async function adminAction(path,body){
     try{
@@ -149,6 +155,23 @@ export default function App(){
       setAmount('');setAddress('');
       await refreshUser();
       setMessage('درخواست برداشت ثبت شد.');
+    }catch(e){setMessage(e.message);}
+  }
+
+
+  async function submitDeposit(e){
+    e.preventDefault();
+    try{
+      await request('/deposits',token,{method:'POST',body:JSON.stringify({
+        amount:depositAmount,
+        method:depositMethod,
+        network:depositNetwork,
+        reference:depositReference
+      })});
+      setDepositAmount('');
+      setDepositReference('');
+      await refreshUser();
+      setMessage('درخواست واریز ثبت شد و منتظر بررسی مدیر است.');
     }catch(e){setMessage(e.message);}
   }
 
@@ -205,7 +228,26 @@ export default function App(){
     return <main className="app dashboard" dir="rtl">
       <h2>در حال دریافت اطلاعات مدیریت...</h2>
       <button className="submit" onClick={enterAdmin}>بارگذاری پنل</button>
-      <p>{message}</p>
+
+    <section className="panel">
+      <h2>درخواست‌های واریز</h2>
+      {adminDeposits.length===0&&<p>درخواستی برای واریز ثبت نشده است.</p>}
+      {adminDeposits.map(d=><div className="coin" key={d.id}>
+        <div>
+          <strong>{d.amount} USDT</strong>
+          <small>روش: {d.method} • شبکه: {d.network}</small>
+          <small>شماره پیگیری: {d.reference}</small>
+          <small>شناسه کاربر: {d.userId}</small>
+          <small>وضعیت: {d.status}</small>
+        </div>
+        {d.status==='pending'&&<>
+          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'approve'})}>تأیید و افزودن به موجودی</button>
+          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'reject'})}>رد درخواست</button>
+        </>}
+      </div>)}
+    </section>
+
+    <p>{message}</p>
     </main>;
   }
 
@@ -250,7 +292,7 @@ export default function App(){
         }catch(e){setMessage(e.message);}
       }}>ذخیره تنظیمات سایت</button>
     </section>
-    
+
     <section className="panel">
       <h2>مدیریت منوی سایت</h2>
       <p>ترتیب نمایش گزینه‌ها را تنظیم کن یا گزینه‌های موجود را اضافه و حذف کن.</p>
@@ -398,6 +440,41 @@ export default function App(){
       <h2>کیف پول داخلی</h2>
       <h1>{wallet?.balance??0} USDT</h1>
       <p className="notice">این موجودی داخلی است؛ هنوز به بلاکچین وصل نیست و آدرس واریز واقعی ندارد.</p>
+
+      <h2>ثبت درخواست واریز</h2>
+      <p className="notice">این بخش فقط درخواست واریز داخلی ثبت می‌کند. تا زمانی که مدیر پرداخت را مستقل بررسی نکرده، مبلغی به موجودی اضافه نمی‌شود. این برنامه آدرس واقعی بلاکچین ارائه نمی‌کند.</p>
+      <form onSubmit={submitDeposit}>
+        <label>مبلغ به USDT</label>
+        <input type="number" min="0.00000001" step="0.00000001" value={depositAmount} onChange={e=>setDepositAmount(e.target.value)} required/>
+        <label>روش پرداخت</label>
+        <select value={depositMethod} onChange={e=>setDepositMethod(e.target.value)}>
+          <option>انتقال دستی</option>
+          <option>صرافی</option>
+          <option>انتقال بانکی</option>
+          <option>روش دیگر</option>
+        </select>
+        <label>شبکه یا روش انتقال</label>
+        <select value={depositNetwork} onChange={e=>setDepositNetwork(e.target.value)}>
+          <option>TRC20</option>
+          <option>ERC20</option>
+          <option>BEP20</option>
+          <option>انتقال بانکی</option>
+          <option>سایر</option>
+        </select>
+        <label>شماره پیگیری یا مرجع پرداخت</label>
+        <input value={depositReference} onChange={e=>setDepositReference(e.target.value)} required minLength="3"/>
+        <button className="submit">ثبت درخواست واریز</button>
+      </form>
+      <h2>درخواست‌های واریز من</h2>
+      {deposits.length===0?<p>هنوز درخواستی ثبت نکرده‌اید.</p>:deposits.map(d=><div className="coin" key={d.id}>
+        <div>
+          <strong>{d.amount} USDT</strong>
+          <small>{d.method} • {d.network}</small>
+          <small>پیگیری: {d.reference}</small>
+          <small>وضعیت: {d.status==='pending'?'در انتظار بررسی':d.status==='approved'?'تأیید شده':'رد شده'}</small>
+        </div>
+      </div>)}
+
       <button className="submit" onClick={refreshUser}>به‌روزرسانی موجودی</button>
     </section>}
 
