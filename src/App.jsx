@@ -61,6 +61,15 @@ export default function App(){
 
 
   useEffect(()=>{
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('ref');
+    if (code) {
+      setRefCode(code.trim().toUpperCase());
+      setMode('register');
+    }
+  }, []);
+
+  useEffect(()=>{
     request('/site-settings')
       .then(data=>setSiteSettings(prev=>({...prev,...(data.settings||{})})))
       .catch(()=>{});
@@ -430,6 +439,7 @@ export default function App(){
       <div className="notice">کد دعوت شما: {referral?.referralCode||'...'}</div>
       <p>تعداد دعوت‌شده‌ها: {referral?.invited||0}</p>
       <button className="submit" onClick={()=>navigator.clipboard?.writeText(referral?.referralCode||'')}>کپی کد دعوت</button>
+      <button className="submit" onClick={()=>navigator.clipboard?.writeText(window.location.origin+'/?ref='+encodeURIComponent(referral?.referralCode||''))}>کپی لینک دعوت</button>
     </section>}
 
     {page==='مأموریت‌ها'&&<section className="panel">
