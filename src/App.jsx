@@ -57,7 +57,7 @@ export default function App(){
   const [missionVideo,setMissionVideo]=useState('');
   const [missionReward,setMissionReward]=useState('2');
   const [missionDuration,setMissionDuration]=useState('30');
-  const [siteSettings,setSiteSettings]=useState({siteName:"CRYPTO WALLET",siteTitle:"",siteDescription:"",siteLogo:"",theme:"dark",primaryColor:"#c6a84b",fontFamily:"system",fontSize:16,menuItems:[],menuIcons:{"خانه":"🏠","کیف پول":"👛","برداشت":"💸","دعوت دوستان":"👥","مأموریت‌ها":"🎯","تاریخچه":"📜","تأیید هویت":"🛡️","تنظیمات":"⚙️"},siteTexts:{}});
+  const [siteSettings,setSiteSettings]=useState({siteName:"CRYPTO WALLET",siteTitle:"",siteDescription:"",siteLogo:"",theme:"dark",primaryColor:"#c6a84b",fontFamily:"system",fontSize:16,menuItems:[],menuIcons:{"خانه":"🏠","کیف پول":"👛","معامله":"💱","برداشت":"💸","دعوت دوستان":"👥","مأموریت‌ها":"🎯","تاریخچه":"📜","تأیید هویت":"🛡️","تنظیمات":"⚙️"},siteTexts:{}});
 
 
   useEffect(()=>{
@@ -253,23 +253,23 @@ export default function App(){
     <section className="panel">
       <h2>مدیریت منوی سایت</h2>
       <p>ترتیب نمایش گزینه‌ها را تنظیم کن یا گزینه‌های موجود را اضافه و حذف کن.</p>
-      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map((item,index)=><div className="coin" key={item}>
+      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map((item,index)=><div className="coin" key={item}>
         <strong>{item}</strong>
         <select value={siteSettings.menuIcons?.[item]||"📌"} onChange={e=>setSiteSettings(v=>({...v,menuIcons:{...(v.menuIcons||{}),[item]:e.target.value}}))}>
           {["🏠","👛","💸","👥","🎯","📜","🛡️","⚙️","💱","🔔","📊","⭐","📩","🌐","📌"].map(icon=><option key={icon} value={icon}>{icon}</option>)}
         </select>
         <div>
-          <button type="button" disabled={index===0} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index-1],a[index]]=[a[index],a[index-1]];return {...v,menuItems:a};})}>↑</button>
-          <button type="button" disabled={index===((siteSettings.menuItems?.length||8)-1)} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index+1],a[index]]=[a[index],a[index+1]];return {...v,menuItems:a};})}>↓</button>
-          <button type="button" onClick={()=>setSiteSettings(v=>({...v,menuItems:(v.menuItems?.length?[...v.menuItems]:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter((_,i)=>i!==index)}))}>حذف</button>
+          <button type="button" disabled={index===0} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index-1],a[index]]=[a[index],a[index-1]];return {...v,menuItems:a};})}>↑</button>
+          <button type="button" disabled={index===((siteSettings.menuItems?.length||8)-1)} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index+1],a[index]]=[a[index],a[index+1]];return {...v,menuItems:a};})}>↓</button>
+          <button type="button" onClick={()=>setSiteSettings(v=>({...v,menuItems:(v.menuItems?.length?[...v.menuItems]:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter((_,i)=>i!==index)}))}>حذف</button>
         </div>
       </div>)}
       <select id="add-site-menu-item" defaultValue="">
         <option value="">افزودن گزینه موجود...</option>
-        {['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'].filter(x=>!(siteSettings.menuItems||[]).includes(x)).map(x=><option key={x} value={x}>{x}</option>)}
+        {['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'].filter(x=>!(siteSettings.menuItems||[]).includes(x)).map(x=><option key={x} value={x}>{x}</option>)}
       </select>
-      <button type="button" onClick={()=>{const el=document.getElementById('add-site-menu-item');if(el?.value){setSiteSettings(v=>({...v,menuItems:[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']),el.value]}));el.value='';}}}>افزودن گزینه</button>
-      <button className="submit" onClick={async()=>{try{const r=await request('/admin/settings',adminToken,{method:'PATCH',body:JSON.stringify({menuItems:siteSettings.menuItems||['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'],menuIcons:siteSettings.menuIcons||{}})});setMessage(r.message||'منو ذخیره شد.');}catch(e){setMessage(e.message);}}}>ذخیره منو</button>
+      <button type="button" onClick={()=>{const el=document.getElementById('add-site-menu-item');if(el?.value){setSiteSettings(v=>({...v,menuItems:[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']),el.value]}));el.value='';}}}>افزودن گزینه</button>
+      <button className="submit" onClick={async()=>{try{const r=await request('/admin/settings',adminToken,{method:'PATCH',body:JSON.stringify({menuItems:siteSettings.menuItems||['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'],menuIcons:siteSettings.menuIcons||{}})});setMessage(r.message||'منو ذخیره شد.');}catch(e){setMessage(e.message);}}}>ذخیره منو</button>
     </section>
 <section className="panel">
       <h2>کاربران</h2>
@@ -484,7 +484,7 @@ export default function App(){
     </section>}
 
     <nav className="bottom-nav">
-      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
+      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
         <button key={p} onClick={()=>setPage(p)}><span className="nav-icon">{siteSettings.menuIcons?.[p]||"📌"}</span><small>{p}</small></button>
       )}
     </nav>
