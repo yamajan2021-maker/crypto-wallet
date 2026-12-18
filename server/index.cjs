@@ -20,6 +20,27 @@ const ADMIN_GATE_PASSWORD = process.env.ADMIN_GATE_PASSWORD || '';
 const USERS_FILE = path.join(__dirname, 'users.json');
 const DATA_FILE = path.join(__dirname, 'exchange-data.json');
 
+const { DatabaseSync } = require('node:sqlite');
+const DB_FILE = path.join(__dirname, 'database', 'exchange.sqlite');
+fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
+
+const db = new DatabaseSync(DB_FILE);
+db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+db.exec('PRAGMA journal_mode = WAL;');
+
+const requiredTables = ['users', 'wallets', 'trades'];
+const existingTables = new Set(
+  db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(x => x.name)
+);
+const missingTables = requiredTables.filter(x => !existingTables.has(x));
+
+if (missingTables.length) {
+  throw new Error('جدول‌های ضروری SQLite پیدا نشدند: ' + missingTables.join(', '));
+}
+
+console.log('اتصال SQLite برقرار شد؛ جدول‌های ضروری بررسی شدند.');
+
+
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
   console.error('JWT_SECRET باید حداقل ۳۲ حرف باشد.');
   process.exit(1);
@@ -38,11 +59,11 @@ const authLimiter = rateLimit({ windowMs: 900000, limit: 30 });
 const adminLimiter = rateLimit({ windowMs: 900000, limit: 20 });
 
 function readJson(file, fallback) {
+  if (!fs.existsSync(file)) return fallback;
   try {
-    if (!fs.existsSync(file)) return fallback;
     return JSON.parse(fs.readFileSync(file, 'utf8'));
-  } catch {
-    return fallback;
+  } catch (error) {
+    throw new Error('فایل ' + path.basename(file) + ' خراب است؛ سرور برای محافظت از اطلاعات متوقف شد: ' + error.message);
   }
 }
 function writeJson(file, value) {
@@ -57,7 +78,7 @@ function now() {
   return new Date().toISOString();
 }
 function cleanUser(u) {
-  const { passwordHash, ...safe } = u;
+  const { password, passwordHash, ...safe } = u;
   return safe;
 }
 function initialData() {
@@ -70,9 +91,42 @@ function initialData() {
   };
 }
 
+function readUsersFromSqlite() {
+  const rows = db.prepare('SELECT id, user_data FROM users').all();
+  const walletRows = db.prepare('SELECT user_id, asset, available, locked FROM wallets').all();
+  const walletMap = new Map();
+
+  for (const row of walletRows) {
+    if (!walletMap.has(row.user_id)) walletMap.set(row.user_id, {});
+    walletMap.get(row.user_id)[row.asset] = {
+      available: Number(row.available || 0),
+      locked: Number(row.locked || 0)
+    };
+  }
+
+  return rows.map(row => {
+    let user;
+    try {
+      user = JSON.parse(row.user_data);
+    } catch (_) {
+      throw new Error('اطلاعات کاربر در SQLite خراب است: ' + row.id);
+    }
+    if (!user || typeof user !== 'object' || user.id !== row.id) {
+      throw new Error('شناسه کاربر در SQLite نامعتبر است: ' + row.id);
+    }
+    const savedWallets = walletMap.get(row.id);
+    if (savedWallets && Object.keys(savedWallets).length) {
+      user.wallets = savedWallets;
+    }
+    return user;
+  });
+}
+
+const sqliteUserCount = Number(db.prepare('SELECT COUNT(*) AS n FROM users').get().n);
 let rawUsers = readJson(USERS_FILE, []);
-let users = Array.isArray(rawUsers) ? rawUsers :
-  (Array.isArray(rawUsers.users) ? rawUsers.users : []);
+let users = sqliteUserCount > 0
+  ? readUsersFromSqlite()
+  : (Array.isArray(rawUsers) ? rawUsers : (Array.isArray(rawUsers.users) ? rawUsers.users : []));
 let data = Object.assign(initialData(), readJson(DATA_FILE, {}));
 
 if (!Array.isArray(data.missions)) data.missions = [];
@@ -81,10 +135,52 @@ if (!Array.isArray(data.ledger)) data.ledger = [];
 if (!Array.isArray(data.kycSubmissions)) data.kycSubmissions = [];
 
 function saveUsers() {
-  writeJson(USERS_FILE, users);
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const saveUser = db.prepare(
+      'INSERT INTO users (id, user_data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET user_data = excluded.user_data'
+    );
+    const deleteWallets = db.prepare('DELETE FROM wallets WHERE user_id = ?');
+    const saveWallet = db.prepare(
+      'INSERT INTO wallets (user_id, asset, available, locked) VALUES (?, ?, ?, ?)'
+    );
+
+    for (const user of users) {
+      if (!user || !user.id) throw new Error('شناسه کاربر نامعتبر است.');
+      saveUser.run(String(user.id), JSON.stringify(user));
+      deleteWallets.run(String(user.id));
+
+      const wallets = user.wallets && typeof user.wallets === 'object' ? user.wallets : {};
+      for (const [asset, wallet] of Object.entries(wallets)) {
+        const available = Number(wallet && wallet.available || 0);
+        const locked = Number(wallet && wallet.locked || 0);
+        if (!Number.isFinite(available) || !Number.isFinite(locked) || available < 0 || locked < 0) {
+          throw new Error('موجودی کیف پول نامعتبر است.');
+        }
+        saveWallet.run(String(user.id), String(asset), available, locked);
+      }
+    }
+
+    db.exec('COMMIT');
+  } catch (error) {
+    try { db.exec('ROLLBACK'); } catch (_) {}
+    throw error;
+  }
+
+  try {
+    writeJson(USERS_FILE, users);
+  } catch (error) {
+    console.error('هشدار: نسخه JSON به‌روزرسانی نشد؛ SQLite ذخیره شده است:', error.message);
+  }
 }
 function saveData() {
   writeJson(DATA_FILE, data);
+}
+
+if (sqliteUserCount === 0 && users.length > 0) {
+  console.log('انتقال اولیه کاربران از JSON به SQLite آغاز شد.');
+  saveUsers();
+  console.log('انتقال اولیه کاربران به SQLite تکمیل شد.');
 }
 function makeToken(payload, expiresIn) {
   return jwt.sign(payload, JWT_SECRET, {
@@ -129,6 +225,10 @@ function addLedger(userId, type, amount, note, eventId) {
   const n = Number(amount);
   if (!Number.isFinite(n) || n <= 0) throw new Error('مبلغ نامعتبر است.');
   u.balance = Number((Number(u.balance || 0) + n).toFixed(8));
+  if (!u.wallets || typeof u.wallets !== 'object') u.wallets = {};
+  if (!u.wallets.USDT) u.wallets.USDT = { available: Number(u.balance || 0) - n, locked: 0 };
+  u.wallets.USDT.available = Number((Number(u.wallets.USDT.available || 0) + n).toFixed(8));
+  u.wallets.USDT.locked = Number(u.wallets.USDT.locked || 0);
   data.ledger.unshift({
     id: id('tx_'), eventId, userId, type,
     amount: n, currency: 'USDT', note, createdAt: now()
@@ -154,7 +254,58 @@ function requireVerified(req, res, next) {
 
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'crypto-wallet-api', time: now() });
-});app.post('/api/register', authLimiter, async (req, res) => {
+});
+const marketCache = new Map();
+
+app.get('/api/market/coins', async (req, res) => {
+  try {
+    const page = Math.max(1, Math.min(1000, Number.parseInt(req.query.page, 10) || 1));
+    const perPage = Math.max(1, Math.min(100, Number.parseInt(req.query.per_page, 10) || 100));
+    const cacheKey = page + ':' + perPage;
+    const cached = marketCache.get(cacheKey);
+
+    if (cached && Date.now() - cached.time < 30000) {
+      return res.json(cached.data);
+    }
+
+    const params = new URLSearchParams({
+      vs_currency: 'usd',
+      order: 'market_cap_desc',
+      per_page: String(perPage),
+      page: String(page),
+      sparkline: 'false'
+    });
+
+    const headers = { accept: 'application/json' };
+    if (process.env.COINGECKO_API_KEY) {
+      headers['x-cg-demo-api-key'] = process.env.COINGECKO_API_KEY;
+    }
+
+    const response = await fetch(
+      'https://api.coingecko.com/api/v3/coins/markets?' + params.toString(),
+      { headers, signal: AbortSignal.timeout(15000) }
+    );
+
+    if (!response.ok) {
+      console.error('CoinGecko status:', response.status);
+      return res.status(502).json({ message: 'دریافت قیمت‌ها از CoinGecko ناموفق بود. لطفاً کمی بعد دوباره تلاش کنید.' });
+    }
+
+    const coins = await response.json();
+    if (!Array.isArray(coins)) {
+      return res.status(502).json({ message: 'پاسخ بازار معتبر نیست.' });
+    }
+
+    const result = { coins, page, per_page: perPage };
+    marketCache.set(cacheKey, { time: Date.now(), data: result });
+    res.json(result);
+  } catch (error) {
+    console.error('Market API error:', error.message);
+    res.status(502).json({ message: 'ارتباط با بازار ارزها برقرار نشد.' });
+  }
+});
+
+app.post('/api/register', authLimiter, async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim().slice(0, 80);
     const email = String(req.body?.email || '').trim().toLowerCase();
@@ -293,9 +444,19 @@ app.post('/api/kyc', userAuth, (req, res) => {
     status: 'pending'
   });
 });app.get('/api/wallet', userAuth, (req, res) => {
+  const wallets = req.user.wallets || {};
+  const assets = {};
+  for (const coin of ['USDT', 'BTC', 'ETH', 'SOL']) {
+    const w = wallets[coin] || {};
+    assets[coin] = {
+      available: Number(w.available || (coin === 'USDT' ? req.user.balance || 0 : 0)),
+      locked: Number(w.locked || 0)
+    };
+  }
   res.json({
-    balance: Number(req.user.balance || 0),
+    balance: assets.USDT.available,
     currency: 'USDT',
+    wallets: assets,
     deposits: [],
     notice: 'این نسخه هنوز به بلاکچین وصل نیست.'
   });
@@ -500,7 +661,10 @@ app.post('/api/admin/gate', adminLimiter, (req, res) => {
 /* ورود مدیر - مرحله دوم */
 app.post('/api/admin/login', adminLimiter, async (req, res) => {
   try {
-    const gateToken = String(req.body?.gateToken || '');
+    const authHeader = String(req.headers.authorization || '');
+    const gateToken = String(
+      req.body?.gateToken || authHeader.replace(/^Bearer\s+/i, '')
+    );
     const gate = verifyToken(gateToken);
 
     if (
@@ -513,6 +677,15 @@ app.post('/api/admin/login', adminLimiter, async (req, res) => {
     const email = String(req.body?.email || '')
       .trim().toLowerCase();
     const password = String(req.body?.password || '');
+
+    console.log('ADMIN SAFE CHECK:', {
+      emailMatch: email === ADMIN_EMAIL,
+      passwordMatch: password === ADMIN_PASSWORD,
+      receivedEmailLength: email.length,
+      configuredEmailLength: ADMIN_EMAIL.length,
+      receivedPasswordLength: password.length,
+      configuredPasswordLength: ADMIN_PASSWORD.length
+    });
 
     if (
       email !== ADMIN_EMAIL ||
@@ -532,7 +705,8 @@ app.post('/api/admin/login', adminLimiter, async (req, res) => {
       message: 'ورود مدیر موفق بود.',
       token
     });
-  } catch {
+  } catch (error) {
+    console.error('ADMIN LOGIN DEBUG:', error.name, error.message);
     res.status(401).json({
       message: 'ابتدا مرحله اول را تکمیل کنید یا دوباره وارد شوید.'
     });
@@ -540,6 +714,49 @@ app.post('/api/admin/login', adminLimiter, async (req, res) => {
 });app.get('/api/admin/users', adminAuth, (req, res) => {
   res.json({ users: users.map(publicUser) });
 });
+
+app.post('/api/admin/users/:id/test-credit', adminAuth, (req, res) => {
+  try {
+    const user = users.find(x => String(x.id) === String(req.params.id));
+    if (!user) return res.status(404).json({ message: 'کاربر پیدا نشد.' });
+
+    const amount = Number(req.body?.amount);
+    const requestId = String(req.body?.requestId || '');
+
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1000) {
+      return res.status(400).json({ message: 'مبلغ باید بیشتر از صفر و حداکثر ۱۰۰۰ USDT باشد.' });
+    }
+
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(requestId)) {
+      return res.status(400).json({ message: 'شناسه درخواست معتبر نیست.' });
+    }
+
+    const eventId = 'admin_test_credit:' + requestId;
+    if (data.ledger.some(x => x.eventId === eventId)) {
+      return res.status(409).json({ message: 'این شارژ قبلاً ثبت شده است.' });
+    }
+
+    const saved = addLedger(
+      user.id,
+      'admin_test_credit',
+      amount,
+      'شارژ آزمایشی توسط مدیر؛ واریز واقعی نیست.',
+      eventId
+    );
+
+    if (!saved) return res.status(409).json({ message: 'شارژ ثبت نشد یا قبلاً انجام شده است.' });
+
+    return res.json({
+      message: 'شارژ آزمایشی ثبت شد.',
+      balance: Number(user.balance || 0),
+      wallet: user.wallets.USDT
+    });
+  } catch (error) {
+    console.error('Admin test credit error:', error.message);
+    return res.status(500).json({ message: 'ثبت شارژ آزمایشی ناموفق بود.' });
+  }
+});
+
 
 app.get('/api/admin/stats', adminAuth, (req, res) => {
   res.json({
@@ -709,6 +926,10 @@ app.get('/api/admin/missions', adminAuth, (req, res) => {
   res.json({ missions: data.missions });
 });
 
+app.get('/api/admin/deposits', adminAuth, (req, res) => {
+  res.json({ deposits: data.deposits || [] });
+});
+
 app.get('/api/admin/withdrawals', adminAuth, (req, res) => {
   res.json({ withdrawals: data.withdrawals });
 });
@@ -775,6 +996,207 @@ app.patch('/api/admin/settings', adminAuth, (req, res) => {
 
   saveData();
   res.json({ settings: data.settings });
+});
+
+
+if (!Array.isArray(data.trades)) data.trades = [];
+
+if (!Array.isArray(data.trades)) data.trades = [];
+
+app.post('/api/trade', userAuth, async (req, res) => {
+  try {
+    const side = String(req.body?.side || '').toUpperCase();
+    const symbol = String(req.body?.symbol || '').toUpperCase();
+    const amount = Number(req.body?.amount);
+    const clientOrderId = String(req.body?.clientOrderId || '');
+    const coinIds = { BTC: 'bitcoin', ETH: 'ethereum', SOL: 'solana' };
+
+    if (!['BUY', 'SELL'].includes(side) || !coinIds[symbol]) {
+      return res.status(400).json({ message: 'نوع معامله یا ارز معتبر نیست.' });
+    }
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 100000000) {
+      return res.status(400).json({ message: 'مقدار معامله معتبر نیست.' });
+    }
+    if (!/^[A-Za-z0-9_-]{8,100}$/.test(clientOrderId)) {
+      return res.status(400).json({ message: 'شناسه سفارش معتبر نیست.' });
+    }
+
+    const duplicate = db.prepare('SELECT 1 FROM trades WHERE client_order_id = ?').get(clientOrderId);
+    if (duplicate) {
+      return res.status(409).json({ message: 'این سفارش قبلاً ثبت شده است.' });
+    }
+
+    const priceResponse = await fetch(
+      'https://data-api.binance.vision/api/v3/ticker/price?symbol=' + symbol + 'USDT',
+      { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(12000) }
+    );
+
+    if (!priceResponse.ok) {
+      return res.status(502).json({ message: 'دریافت قیمت از Binance ناموفق بود؛ دوباره تلاش کنید.' });
+    }
+
+    const priceData = await priceResponse.json();
+    const price = Number(priceData?.price);
+    if (!Number.isFinite(price) || price <= 0) {
+      return res.status(502).json({ message: 'قیمت معتبر برای این ارز دریافت نشد.' });
+    }
+
+    const userIndex = users.findIndex(u => u.id === req.user.id);
+    if (userIndex < 0) {
+      return res.status(404).json({ message: 'کاربر پیدا نشد.' });
+    }
+
+    const user = JSON.parse(JSON.stringify(users[userIndex]));
+    if (!user.wallets || typeof user.wallets !== 'object') user.wallets = {};
+    for (const coin of ['USDT', 'BTC', 'ETH', 'SOL']) {
+      if (!user.wallets[coin]) user.wallets[coin] = { available: 0, locked: 0 };
+    }
+
+    const usdt = user.wallets.USDT;
+    const asset = user.wallets[symbol];
+    const feeRate = 0.001;
+    let fee, quantity, total;
+
+    if (side === 'BUY') {
+      total = amount;
+      fee = Number((total * feeRate).toFixed(8));
+      quantity = Number(((total - fee) / price).toFixed(8));
+
+      if (Number(usdt.available || 0) < total) {
+        return res.status(400).json({ message: 'موجودی USDT کافی نیست.' });
+      }
+      if (quantity <= 0) {
+        return res.status(400).json({ message: 'مقدار خرید پس از کارمزد صفر است.' });
+      }
+
+      usdt.available = Number((Number(usdt.available || 0) - total).toFixed(8));
+      asset.available = Number((Number(asset.available || 0) + quantity).toFixed(8));
+    } else {
+      quantity = amount;
+      if (Number(asset.available || 0) < quantity) {
+        return res.status(400).json({ message: 'موجودی این ارز برای فروش کافی نیست.' });
+      }
+
+      const gross = quantity * price;
+      fee = Number((gross * feeRate).toFixed(8));
+      total = Number((gross - fee).toFixed(8));
+
+      if (total <= 0) {
+        return res.status(400).json({ message: 'مبلغ فروش پس از کارمزد معتبر نیست.' });
+      }
+
+      asset.available = Number((Number(asset.available || 0) - quantity).toFixed(8));
+      usdt.available = Number((Number(usdt.available || 0) + total).toFixed(8));
+    }
+
+    const trade = {
+      id: id('trade_'),
+      clientOrderId,
+      userId: user.id,
+      side,
+      symbol,
+      price,
+      quantity,
+      total,
+      fee,
+      feeCurrency: 'USDT',
+      status: 'FILLED',
+      createdAt: now()
+    };
+
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const alreadySaved = db.prepare(
+        'SELECT 1 FROM trades WHERE client_order_id = ?'
+      ).get(clientOrderId);
+
+      if (alreadySaved) {
+        db.exec('ROLLBACK');
+        return res.status(409).json({ message: 'این سفارش قبلاً ثبت شده است.' });
+      }
+
+      db.prepare(
+        'UPDATE users SET user_data = ? WHERE id = ?'
+      ).run(JSON.stringify(user), String(user.id));
+
+      db.prepare('DELETE FROM wallets WHERE user_id = ?').run(String(user.id));
+
+      const saveWallet = db.prepare(
+        'INSERT INTO wallets (user_id, asset, available, locked) VALUES (?, ?, ?, ?)'
+      );
+
+      for (const [coin, wallet] of Object.entries(user.wallets)) {
+        const available = Number(wallet?.available || 0);
+        const locked = Number(wallet?.locked || 0);
+        if (!Number.isFinite(available) || !Number.isFinite(locked) || available < 0 || locked < 0) {
+          throw new Error('موجودی کیف پول نامعتبر است.');
+        }
+        saveWallet.run(String(user.id), coin, available, locked);
+      }
+
+      db.prepare(
+        'INSERT INTO trades (id, client_order_id, user_id, side, symbol, price, quantity, total, fee, fee_currency, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+      ).run(
+        trade.id, trade.clientOrderId, trade.userId, trade.side,
+        trade.symbol, trade.price, trade.quantity, trade.total,
+        trade.fee, trade.feeCurrency, trade.status, trade.createdAt
+      );
+
+      db.exec('COMMIT');
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch (_) {}
+      throw error;
+    }
+
+    users[userIndex] = user;
+    data.trades.unshift(trade);
+
+    try { writeJson(USERS_FILE, users); }
+    catch (error) { console.error('هشدار: نسخه JSON کاربران به‌روز نشد:', error.message); }
+
+    try { saveData(); }
+    catch (error) { console.error('هشدار: نسخه JSON معاملات به‌روز نشد:', error.message); }
+
+    return res.status(201).json({
+      message: side === 'BUY' ? 'خرید آزمایشی با موفقیت ثبت شد.' : 'فروش آزمایشی با موفقیت ثبت شد.',
+      trade,
+      wallets: user.wallets
+    });
+  } catch (error) {
+    if (error.code === 'SQLITE_CONSTRAINT_UNIQUE') {
+      return res.status(409).json({ message: 'این سفارش قبلاً ثبت شده است.' });
+    }
+    console.error('Trade error:', error.message);
+    return res.status(500).json({ message: 'ثبت معامله انجام نشد؛ دوباره تلاش کنید.' });
+  }
+});
+
+app.get('/api/trades', userAuth, (req, res) => {
+  try {
+    const rows = db.prepare(
+      'SELECT * FROM trades WHERE user_id = ? ORDER BY created_at DESC LIMIT 100'
+    ).all(req.user.id);
+
+    const trades = rows.map(row => ({
+      id: row.id,
+      clientOrderId: row.client_order_id,
+      userId: row.user_id,
+      side: row.side,
+      symbol: row.symbol,
+      price: Number(row.price),
+      quantity: Number(row.quantity),
+      total: Number(row.total),
+      fee: Number(row.fee),
+      feeCurrency: row.fee_currency,
+      status: row.status,
+      createdAt: row.created_at
+    }));
+
+    return res.json({ trades });
+  } catch (error) {
+    console.error('Trade history error:', error.message);
+    return res.status(500).json({ message: 'خواندن تاریخچه معاملات ناموفق بود.' });
+  }
 });
 
 app.use(require('express').static(path.join(__dirname, '../dist')));

@@ -43,3 +43,16 @@ cloudflare/*.backup
 
 # Local safety backups
 *.backup
+
+# Private project data and local backups
+backups/
+server/database/
+server/exchange-data.json
+*.before-*
+*.bak
+*.wallet-backup
+*.broken-backup
+
+# Additional local backups
+src/*.market-backup
+src/*.pre-market

@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import './App.css';
+import MarketChart from './MarketChart.jsx';
 
 const API='/api';
 
@@ -36,6 +37,8 @@ export default function App(){
   const [adminStep,setAdminStep]=useState(0);
   const [adminUsers,setAdminUsers]=useState([]);
   const [adminResetPasswords,setAdminResetPasswords]=useState({});
+  const [adminCreditAmounts,setAdminCreditAmounts]=useState({});
+  const [adminCreditConfirm,setAdminCreditConfirm]=useState(null);
   const [adminMissions,setAdminMissions]=useState([]);
   const [adminWithdrawals,setAdminWithdrawals]=useState([]);
   const [adminDeposits,setAdminDeposits]=useState([]);
@@ -43,6 +46,13 @@ export default function App(){
   const [stats,setStats]=useState(null);
   const [wallet,setWallet]=useState(null);
   const [marketCoins,setMarketCoins]=useState([]);
+  const [selectedMarketCoin,setSelectedMarketCoin]=useState(null);
+  const [tradeSide,setTradeSide]=useState('BUY');
+  const [tradeAmount,setTradeAmount]=useState('');
+  const [tradeBusy,setTradeBusy]=useState(false);
+  const [tradeMessage,setTradeMessage]=useState('');
+  const [tradeRecords,setTradeRecords]=useState([]);
+
   const [marketPage,setMarketPage]=useState(1);
   const [marketSearch,setMarketSearch]=useState('');
   const [marketLoading,setMarketLoading]=useState(false);
@@ -89,15 +99,42 @@ export default function App(){
 
 
   useEffect(()=>{
+    if(page !== 'معامله' || !token) return;
+    let active = true;
+    request('/trades',token)
+      .then(data=>{if(active)setTradeRecords(data.trades||[]);})
+      .catch(()=>{if(active)setTradeRecords([]);});
+    return ()=>{active=false;};
+  },[page,token]);
+
+  useEffect(()=>{
     if(page !== 'معامله') return;
     let active = true;
-    setMarketLoading(true);
-    setMarketError('');
-    request('/market/coins?page='+marketPage+'&per_page=100')
-      .then(data=>{if(active)setMarketCoins(data.coins||[]);})
-      .catch(e=>{if(active)setMarketError(e.message||'دریافت قیمت‌ها ناموفق بود.');})
-      .finally(()=>{if(active)setMarketLoading(false);});
-    return ()=>{active=false;};
+    let firstLoad = true;
+
+    const refreshMarket = ()=>{
+      if(firstLoad) setMarketLoading(true);
+      request('/market/coins?page='+marketPage+'&per_page=100')
+        .then(data=>{
+          if(!active)return;
+          const coins=data.coins||[];
+          setMarketCoins(coins);
+          setSelectedMarketCoin(prev=>{
+            if(!prev)return coins.find(c=>(c.symbol||'').toLowerCase()==='btc')||coins[0]||null;
+            return coins.find(c=>(c.symbol||'').toLowerCase()===(prev.symbol||'').toLowerCase())||prev;
+          });
+          setMarketError('');
+        })
+        .catch(e=>{if(active)setMarketError(e.message||'دریافت قیمت‌ها ناموفق بود.');})
+        .finally(()=>{if(active){setMarketLoading(false);firstLoad=false;}});
+    };
+
+    refreshMarket();
+    const timer=setInterval(refreshMarket,31000);
+    return ()=>{
+      active=false;
+      clearInterval(timer);
+    };
   },[page,marketPage]);
 
   async function loadUser(t){
@@ -130,7 +167,7 @@ export default function App(){
         body:JSON.stringify(mode==='register'?{name,email,password,referralCode:refCode}:{email,password})
       });
       setToken(d.token);setUser(d.user);setName(d.user.name||'');setMessage('ورود موفق بود.');
-    }catch(e){setMessage(e.message);}
+    }catch(e){setMessage(adminStep===1 ? e.message+' (تعداد کاراکترهای رمز واردشده: '+gatePassword.length+')' : e.message);}
     finally{setBusy(false);}
   }
 
@@ -139,6 +176,48 @@ export default function App(){
     try{await loadUser(token);setMessage('اطلاعات به‌روز شد.');}
     catch(e){setMessage(e.message);}
   }
+
+  async function submitTrade(e){
+    e.preventDefault();
+    if(!token || !selectedMarketCoin){
+      setTradeMessage('ابتدا وارد حساب شوید و یک ارز انتخاب کنید.');
+      return;
+    }
+    const symbol=String(selectedMarketCoin.symbol||'').toUpperCase();
+    if(!['BTC','ETH','SOL'].includes(symbol)){
+      setTradeMessage('فعلاً فقط BTC، ETH و SOL قابل معامله آزمایشی هستند.');
+      return;
+    }
+    const value=Number(tradeAmount);
+    if(!Number.isFinite(value)||value<=0){
+      setTradeMessage('مقدار معتبر وارد کنید.');
+      return;
+    }
+    setTradeBusy(true);
+    setTradeMessage('در حال ثبت سفارش آزمایشی...');
+    try{
+      const clientOrderId='trade_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
+      const result=await request('/trade',token,{
+        method:'POST',
+        body:JSON.stringify({
+          side:tradeSide,
+          symbol,
+          amount:value,
+          clientOrderId
+        })
+      });
+      await loadUser(token);
+      const latest=await request('/trades',token);
+      setTradeRecords(latest.trades||[]);
+      setTradeAmount('');
+      setTradeMessage(result.message||'معامله ثبت شد.');
+    }catch(error){
+      setTradeMessage(error.message||'ثبت معامله ناموفق بود.');
+    }finally{
+      setTradeBusy(false);
+    }
+  }
+
 
   async function loadAdmin(t){
     const [u,s,m,w,d,k,settings]=await Promise.all([
@@ -337,6 +416,28 @@ export default function App(){
       {adminUsers.map(u=><div className="coin" key={u.id}>
         <div><strong>{u.name}</strong><small>{u.email}</small><small>شناسه: {u.id}</small></div>
         <div className="coin-right"><small>{u.kycStatus}</small><small>{u.balance||0} USDT</small></div>
+        <input type="text" inputMode="decimal" placeholder="مبلغ شارژ آزمایشی USDT" value={adminCreditAmounts[u.id]||''} onChange={e=>setAdminCreditAmounts(v=>({...v,[u.id]:e.target.value}))}/>
+        <button onClick={()=>{
+          const raw=String(adminCreditAmounts[u.id]||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(',','.');
+          const amount=Number(raw);
+          if(!Number.isFinite(amount)||amount<=0||amount>1000){setMessage('مبلغ باید بیشتر از صفر و حداکثر ۱۰۰۰ USDT باشد.');return;}
+          setAdminCreditConfirm({userId:u.id,amount});
+          setMessage('مبلغ بررسی شد. برای ثبت، تأیید شارژ را بزن.');
+        }}>بررسی مبلغ</button>
+        {adminCreditConfirm?.userId===u.id&&<div className="panel">
+          <p>تأیید شارژ آزمایشی {adminCreditConfirm.amount} USDT برای {u.name}؟</p>
+          <button onClick={async()=>{
+            try{
+              const requestId='credit_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
+              const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/test-credit',adminToken,{method:'POST',body:JSON.stringify({amount:adminCreditConfirm.amount,requestId})});
+              await loadAdmin(adminToken);
+              setAdminCreditAmounts(v=>({...v,[u.id]:''}));
+              setAdminCreditConfirm(null);
+              setMessage(r.message||'شارژ آزمایشی ثبت شد.');
+            }catch(e){setMessage(e.message);}
+          }}>تأیید شارژ</button>
+          <button onClick={()=>setAdminCreditConfirm(null)}>لغو</button>
+        </div>}
         <input type="password" autoComplete="new-password" minLength="8" placeholder="رمز جدید، حداقل ۸ حرف" value={adminResetPasswords[u.id]||''} onChange={e=>setAdminResetPasswords(v=>({...v,[u.id]:e.target.value}))}/>
         <button onClick={async()=>{const pw=adminResetPasswords[u.id]||'';if(pw.length<8){setMessage('رمز جدید باید حداقل ۸ حرف باشد.');return;}if(!window.confirm('رمز این کاربر تغییر کند؟ نشست‌های قبلی او باطل می‌شود.'))return;try{const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/password',adminToken,{method:'POST',body:JSON.stringify({newPassword:pw})});setMessage(r.message||'رمز تغییر کرد.');setAdminResetPasswords(v=>({...v,[u.id]:''}));}catch(e){setMessage(e.message);}}}>تعیین رمز جدید</button>
         <button onClick={()=>adminAction('/admin/users/'+u.id+'/status',{status:u.status==='blocked'?'active':'blocked'})}>
@@ -348,8 +449,8 @@ export default function App(){
       <h2>درخواست‌های احراز هویت</h2>
       {adminKyc.map(k=><div className="coin" key={k.id}>
         <div><strong>{k.fullName}</strong><small>{k.country} • {k.documentNumber}</small></div>
-        <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{status:'verified'})}>تأیید</button>
-        <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{status:'rejected'})}>رد</button>
+        <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'approve'})}>تأیید</button>
+        <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'reject'})}>رد</button>
       </div>)}
     </section>
     <section className="panel">
@@ -373,8 +474,8 @@ export default function App(){
       {adminWithdrawals.map(w=><div className="coin" key={w.id}>
         <div><strong>{w.amount} USDT</strong><small>{w.network} • {w.address}</small><small>{w.status}</small></div>
         {w.status==='pending'&&<>
-          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{status:'approved'})}>تأیید</button>
-          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{status:'rejected'})}>رد</button>
+          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'approve'})}>تأیید</button>
+          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'reject'})}>رد</button>
         </>}
       </div>)}
     </section>
@@ -388,7 +489,7 @@ export default function App(){
       <form onSubmit={auth}>
         {adminStep===1?<>
           <label>رمز اول مدیر</label>
-          <input type="password" value={gatePassword} onChange={e=>setGatePassword(e.target.value)} required/>
+          <input type="password" name="admin-gate-pass-local" autoComplete="off" value={gatePassword} onChange={e=>setGatePassword(e.target.value)} required/>
           <button className="submit" disabled={busy}>ادامه</button>
         </>:<>
           <label>ایمیل مدیر</label>
@@ -458,6 +559,17 @@ export default function App(){
       <h2>کیف پول داخلی</h2>
       <h1>{wallet?.balance??0} USDT</h1>
       <p className="notice">این موجودی داخلی است؛ هنوز به بلاکچین وصل نیست و آدرس واریز واقعی ندارد.</p>
+      <h2>دارایی‌های من</h2>
+      {['USDT','BTC','ETH','SOL'].map(coin=>{
+        const asset = wallet?.wallets?.[coin] || {available:0,locked:0};
+        return <div className="coin" key={coin}>
+          <div>
+            <strong>{coin}</strong>
+            <small>موجودی آزاد: {asset.available}</small>
+            <small>موجودی قفل‌شده: {asset.locked}</small>
+          </div>
+        </div>;
+      })}
 
       <h2>ثبت درخواست واریز</h2>
       <p className="notice">این بخش فقط درخواست واریز داخلی ثبت می‌کند. تا زمانی که مدیر پرداخت را مستقل بررسی نکرده، مبلغی به موجودی اضافه نمی‌شود. این برنامه آدرس واقعی بلاکچین ارائه نمی‌کند.</p>
@@ -564,12 +676,52 @@ export default function App(){
     </section>}
 
     {page==='معامله'&&<section className="panel">
-      <h2>بازار ارزهای دیجیتال</h2>
-      <p>قیمت‌ها از CoinGecko دریافت می‌شوند.</p>
+      <h2>Market</h2>
+      {selectedMarketCoin&&<MarketChart coin={selectedMarketCoin}/>}
+      <div style={{display:'flex',gap:12,margin:'16px 0'}}>
+        <button type="button" onClick={()=>setTradeSide('BUY')} style={{flex:1,padding:14,background:tradeSide==='BUY'?'#16a34a':'#334155',color:'#fff',border:0,borderRadius:8,fontWeight:'bold'}}>BUY</button>
+        <button type="button" onClick={()=>setTradeSide('SELL')} style={{flex:1,padding:14,background:tradeSide==='SELL'?'#dc2626':'#334155',color:'#fff',border:0,borderRadius:8,fontWeight:'bold'}}>SELL</button>
+      </div>
+      <p>حالت انتخاب‌شده: {tradeSide==='BUY'?'خرید':'فروش'}</p>
+      <section className="panel" style={{margin:'14px 0',padding:14}}>
+        <h3>فرم سفارش آزمایشی</h3>
+        {selectedMarketCoin&&<>
+          <p>ارز انتخاب‌شده: <strong>{selectedMarketCoin.name} ({String(selectedMarketCoin.symbol||'').toUpperCase()})</strong></p>
+          <p>قیمت نمایشی: <strong>{Number(selectedMarketCoin.current_price||0).toLocaleString('en-US',{maximumFractionDigits:8})} USDT</strong></p>
+          <p>موجودی آزاد شما: <strong>{tradeSide==='BUY'?(wallet?.wallets?.USDT?.available??0)+' USDT':(wallet?.wallets?.[String(selectedMarketCoin.symbol||'').toUpperCase()]?.available??0)+' '+String(selectedMarketCoin.symbol||'').toUpperCase()}</strong></p>
+        </>}
+        <form onSubmit={submitTrade}>
+          <label>{tradeSide==='BUY'?'مقدار خرید به USDT':'مقدار فروش به واحد ارز'}</label>
+          <input
+            type="number"
+            min="0"
+            step="any"
+            value={tradeAmount}
+            onChange={e=>setTradeAmount(e.target.value)}
+            placeholder={tradeSide==='BUY'?'مثلاً 10 USDT':'مثلاً 0.001 BTC'}
+            required
+          />
+          <p>کارمزد معامله: ۰٫۱٪</p>
+          <button className="submit" type="submit" disabled={tradeBusy||!token||!selectedMarketCoin||!['BTC','ETH','SOL'].includes(String(selectedMarketCoin.symbol||'').toUpperCase())}>
+            {tradeBusy?'در حال ثبت...':tradeSide==='BUY'?'تأیید خرید':'تأیید فروش'}
+          </button>
+        </form>
+        {tradeMessage&&<p role="status">{tradeMessage}</p>}
+      </section>
+      <section className="panel" style={{margin:'14px 0',padding:14}}>
+        <h3>آخرین معاملات</h3>
+        {tradeRecords.length===0?<p>هنوز معامله‌ای ثبت نشده است.</p>:tradeRecords.slice(0,10).map(t=>
+          <div className="coin" key={t.id}>
+            <div><strong>{t.side==='BUY'?'خرید':'فروش'} {t.symbol}</strong><small>{t.createdAt}</small></div>
+            <strong>{Number(t.quantity).toFixed(8)} {t.symbol}</strong>
+          </div>
+        )}
+      </section>
+
       <input value={marketSearch} onChange={e=>setMarketSearch(e.target.value)} placeholder="جستجوی نام یا نماد ارز..." />
       {marketLoading&&<p>در حال دریافت اطلاعات بازار...</p>}
       {marketError&&<p>{marketError}</p>}
-      {!marketLoading&&!marketError&&marketCoins.filter(c=>(c.name||'').toLowerCase().includes(marketSearch.toLowerCase())||(c.symbol||'').toLowerCase().includes(marketSearch.toLowerCase())).map(c=><div className="coin" key={c.id}>
+      {!marketLoading&&!marketError&&marketCoins.filter(c=>(c.name||'').toLowerCase().includes(marketSearch.toLowerCase())||(c.symbol||'').toLowerCase().includes(marketSearch.toLowerCase())).map(c=><div className="coin market-coin-row" key={c.id} role="button" tabIndex={0} onClick={()=>setSelectedMarketCoin(c)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedMarketCoin(c);}}}>
         <div>
           {c.image&&<img src={c.image} alt="" width="30" height="30" />}
           <strong>{c.name}</strong>
@@ -588,7 +740,6 @@ export default function App(){
         <strong>صفحه {marketPage}</strong>
         <button disabled={marketLoading||marketCoins.length<100} onClick={()=>setMarketPage(p=>p+1)}>صفحه بعدی</button>
       </div>
-      <small>اطلاعات بازار: CoinGecko</small>
     </section>}
 
     {page==='تنظیمات'&&<section className="panel">
