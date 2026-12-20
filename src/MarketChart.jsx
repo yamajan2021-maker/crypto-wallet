@@ -60,8 +60,11 @@ export default function MarketChart({coin}){
     });
     resize.observe(el);
 
+    let hasInitialData=false;
+    let lastCandleTime=0;
+
     async function load(){
-      setLoading(true);
+      if(!hasInitialData)setLoading(true);
       setError('');
       try{
         const selected=frames.find(x=>x[0]===frame)||frames[5];
@@ -98,8 +101,19 @@ export default function MarketChart({coin}){
         }
 
         if(cancelled)return;
-        candles.setData(data);
-        chart.timeScale().fitContent();
+
+        if(!hasInitialData){
+          candles.setData(data);
+          chart.timeScale().fitContent();
+          hasInitialData=true;
+        }else{
+          const updates=data.filter(c=>c.time>=lastCandleTime);
+          updates.forEach(c=>candles.update(c));
+        }
+
+        if(data.length){
+          lastCandleTime=data[data.length-1].time;
+        }
       }catch(e){
         if(!cancelled)setError(e.message||'دریافت نمودار ناموفق بود.');
       }finally{

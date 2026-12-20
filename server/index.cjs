@@ -6,9 +6,23 @@ const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
+const multer = require('multer');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
+const nodemailer = require('nodemailer');
+
+const mailer = nodemailer.createTransport({
+  service: 'gmail',
+  auth: {
+    user: process.env.GMAIL_USER,
+    pass: String(process.env.GMAIL_APP_PASSWORD || '').replace(/\s/g, '')
+  }
+});
+
+const passwordResetCodes = new Map();
+let adminTokenVersion = crypto.randomInt(1, 2147483647);
+
 
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
@@ -39,6 +53,19 @@ if (missingTables.length) {
 }
 
 console.log('اتصال SQLite برقرار شد؛ جدول‌های ضروری بررسی شدند.');
+db.exec(`
+  CREATE TABLE IF NOT EXISTS pending_registrations (
+    email TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    referral_code TEXT DEFAULT '',
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  )
+`);
+
 
 
 if (!JWT_SECRET || JWT_SECRET.length < 32) {
@@ -54,6 +81,32 @@ app.disable('x-powered-by');
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors({ origin: ['http://localhost:5173', 'http://127.0.0.1:5173'] }));
 app.use(express.json({ limit: '1mb' }));
+
+const PRIVATE_KYC_DIR = path.join(__dirname, 'private-uploads', 'kyc');
+fs.mkdirSync(PRIVATE_KYC_DIR, { recursive: true, mode: 0o700 });
+try { fs.chmodSync(path.dirname(PRIVATE_KYC_DIR), 0o700); fs.chmodSync(PRIVATE_KYC_DIR, 0o700); } catch (_) {}
+
+const kycUpload = multer({
+  storage: multer.diskStorage({
+    destination: (req, file, cb) => cb(null, PRIVATE_KYC_DIR),
+    filename: (req, file, cb) => {
+      const ext = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp' }[file.mimetype];
+      cb(null, file.fieldname + '-' + crypto.randomBytes(16).toString('hex') + ext);
+    }
+  }),
+  limits: { fileSize: 5 * 1024 * 1024, files: 3, fields: 3 },
+  fileFilter: (req, file, cb) => {
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)) {
+      return cb(new Error('فقط عکس JPG، PNG یا WebP پذیرفته می‌شود.'));
+    }
+    cb(null, true);
+  }
+}).fields([
+  { name: 'selfie', maxCount: 1 },
+  { name: 'documentFront', maxCount: 1 },
+  { name: 'documentBack', maxCount: 1 }
+]);
+
 
 const authLimiter = rateLimit({ windowMs: 900000, limit: 30 });
 const adminLimiter = rateLimit({ windowMs: 900000, limit: 20 });
@@ -203,6 +256,9 @@ function userAuth(req, res, next) {
     if (!u || u.status === 'blocked') {
       return res.status(403).json({ message: 'حساب شما مسدود است.' });
     }
+    if (Number(p.ver || 0) !== Number(u.tokenVersion || 0)) {
+      return res.status(401).json({ message: 'نشست شما منقضی شده است. دوباره وارد شوید.' });
+    }
     req.user = u;
     next();
   } catch {
@@ -212,7 +268,7 @@ function userAuth(req, res, next) {
 function adminAuth(req, res, next) {
   try {
     const p = verifyToken(bearer(req));
-    if (p.role !== 'admin') throw new Error();
+    if (p.role !== 'admin' || Number(p.ver) !== adminTokenVersion) throw new Error();
     next();
   } catch {
     return res.status(401).json({ message: 'ورود مدیر لازم است.' });
@@ -305,6 +361,7 @@ app.get('/api/market/coins', async (req, res) => {
   }
 });
 
+
 app.post('/api/register', authLimiter, async (req, res) => {
   try {
     const name = String(req.body?.name || '').trim().slice(0, 80);
@@ -312,9 +369,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
     const password = String(req.body?.password || '');
     const referralCode = String(req.body?.referralCode || '').trim().toUpperCase();
 
-    if (name.length < 2 ||
-        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        password.length < 8) {
+    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) {
       return res.status(400).json({ message: 'نام، ایمیل معتبر و رمز حداقل ۸ حرفی وارد کنید.' });
     }
 
@@ -322,19 +377,97 @@ app.post('/api/register', authLimiter, async (req, res) => {
       return res.status(409).json({ message: 'این ایمیل قبلاً ثبت شده است.' });
     }
 
-    const referrer = referralCode
-      ? users.find(u => u.referralCode === referralCode)
-      : null;
-
+    const referrer = referralCode ? users.find(u => u.referralCode === referralCode) : null;
     if (referralCode && (!referrer || referrer.email === email)) {
       return res.status(400).json({ message: 'کد دعوت معتبر نیست.' });
     }
 
+    const code = String(crypto.randomInt(100000, 1000000));
+    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    db.prepare(`
+      INSERT INTO pending_registrations
+      (email, name, password_hash, referral_code, code_hash, expires_at, attempts, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, 0, ?)
+      ON CONFLICT(email) DO UPDATE SET
+      name=excluded.name,
+      password_hash=excluded.password_hash,
+      referral_code=excluded.referral_code,
+      code_hash=excluded.code_hash,
+      expires_at=excluded.expires_at,
+      attempts=0,
+      created_at=excluded.created_at
+    `).run(email, name, passwordHash, referralCode, codeHash, Date.now() + 10 * 60 * 1000, Date.now());
+
+    try {
+      await mailer.sendMail({
+        from: process.env.GMAIL_USER,
+        to: email,
+        subject: 'کد تأیید ثبت‌نام CRYPTO WALLET',
+        text: 'کد تأیید ثبت‌نام شما: ' + code + '\nاین کد تا ۱۰ دقیقه اعتبار دارد. اگر شما درخواست نداده‌اید، این پیام را نادیده بگیرید.'
+      });
+    } catch (mailError) {
+      db.prepare('DELETE FROM pending_registrations WHERE email = ?').run(email);
+      console.error('Registration email failed:', mailError.message);
+      return res.status(503).json({ message: 'ارسال ایمیل انجام نشد. تنظیمات Gmail را بررسی کنید.' });
+    }
+
+    res.status(200).json({ message: 'کد تأیید به ایمیل شما ارسال شد. کد شش‌رقمی را وارد کنید.' });
+  } catch (e) {
+    console.error('Registration start error:', e);
+    res.status(500).json({ message: 'خطای سرور در شروع ثبت‌نام.' });
+  }
+});
+
+app.post('/api/register/verify', authLimiter, async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code)) {
+      return res.status(400).json({ message: 'ایمیل معتبر و کد شش‌رقمی وارد کنید.' });
+    }
+
+    const record = db.prepare('SELECT * FROM pending_registrations WHERE email = ?').get(email);
+    if (!record || Date.now() > record.expires_at) {
+      db.prepare('DELETE FROM pending_registrations WHERE email = ?').run(email);
+      return res.status(400).json({ message: 'کد نامعتبر یا منقضی شده است. دوباره ثبت‌نام کنید.' });
+    }
+
+    if (record.attempts >= 5) {
+      db.prepare('DELETE FROM pending_registrations WHERE email = ?').run(email);
+      return res.status(429).json({ message: 'تعداد تلاش‌ها تمام شد. دوباره ثبت‌نام کنید.' });
+    }
+
+    const submittedHash = crypto.createHash('sha256').update(code).digest('hex');
+    if (submittedHash !== record.code_hash) {
+      const attempts = record.attempts + 1;
+      db.prepare('UPDATE pending_registrations SET attempts = ? WHERE email = ?').run(attempts, email);
+      if (attempts >= 5) {
+        db.prepare('DELETE FROM pending_registrations WHERE email = ?').run(email);
+      }
+      return res.status(400).json({ message: 'کد تأیید اشتباه است.' });
+    }
+
+    if (users.some(u => String(u.email).toLowerCase() === email)) {
+      db.prepare('DELETE FROM pending_registrations WHERE email = ?').run(email);
+      return res.status(409).json({ message: 'این ایمیل قبلاً ثبت شده است.' });
+    }
+
+    const referrer = record.referral_code
+      ? users.find(u => u.referralCode === record.referral_code)
+      : null;
+
+    if (record.referral_code && !referrer) {
+      return res.status(400).json({ message: 'کد دعوت دیگر معتبر نیست. دوباره ثبت‌نام کنید.' });
+    }
+
     const u = {
       id: id('usr_'),
-      name,
+      name: record.name,
       email,
-      passwordHash: await bcrypt.hash(password, 12),
+      passwordHash: record.password_hash,
       referralCode: crypto.randomBytes(4).toString('hex').toUpperCase(),
       referredBy: referrer ? referrer.id : null,
       balance: 0,
@@ -346,16 +479,97 @@ app.post('/api/register', authLimiter, async (req, res) => {
 
     users.push(u);
     saveUsers();
+    db.prepare('DELETE FROM pending_registrations WHERE email = ?').run(email);
 
-    const token = makeToken({ sub: u.id, role: 'user' }, '7d');
-
+    const token = makeToken({ sub: u.id, role: 'user', ver: Number(u.tokenVersion || 0) }, '7d');
     res.status(201).json({
-      message: 'ثبت‌نام موفق بود.',
+      message: 'ایمیل تأیید شد و ثبت‌نام موفق بود.',
       token,
       user: publicUser(u)
     });
   } catch (e) {
-    console.error(e);
+    console.error('Registration verification error:', e);
+    res.status(500).json({ message: 'خطای سرور هنگام تأیید ایمیل.' });
+  }
+});
+
+app.post('/api/password/forgot', authLimiter, async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'ایمیل معتبر وارد کنید.' });
+    }
+
+    const u = users.find(x => String(x.email).toLowerCase() === email);
+    if (u) {
+      const code = String(crypto.randomInt(100000, 1000000));
+      const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+
+      passwordResetCodes.set(email, {
+        codeHash,
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        attempts: 0
+      });
+
+      try {
+        await mailer.sendMail({
+          from: process.env.GMAIL_USER,
+          to: email,
+          subject: 'کد بازیابی رمز عبور CRYPTO WALLET',
+          text: 'کد بازیابی شما: ' + code + '\nاین کد تا ۱۰ دقیقه اعتبار دارد. اگر شما درخواست نداده‌اید، این پیام را نادیده بگیرید.'
+        });
+      } catch (mailError) {
+        passwordResetCodes.delete(email);
+        console.error('Password reset email failed:', mailError.message);
+        return res.status(503).json({ message: 'ارسال ایمیل انجام نشد. تنظیمات Gmail را بررسی کنید.' });
+      }
+    }
+
+    res.json({ message: 'اگر این ایمیل در سیستم ثبت شده باشد، کد بازیابی ارسال می‌شود.' });
+  } catch (e) {
+    console.error('Forgot password error:', e.message);
+    res.status(500).json({ message: 'خطای سرور.' });
+  }
+});
+
+app.post('/api/password/reset', authLimiter, async (req, res) => {
+  try {
+    const email = String(req.body?.email || '').trim().toLowerCase();
+    const code = String(req.body?.code || '').trim();
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+        !/^\d{6}$/.test(code) || newPassword.length < 8) {
+      return res.status(400).json({ message: 'ایمیل، کد شش‌رقمی و رمز حداقل ۸ حرفی وارد کنید.' });
+    }
+
+    const record = passwordResetCodes.get(email);
+    if (!record || Date.now() > record.expiresAt) {
+      passwordResetCodes.delete(email);
+      return res.status(400).json({ message: 'کد نامعتبر یا منقضی شده است. دوباره درخواست کد کنید.' });
+    }
+
+    record.attempts += 1;
+    const submittedHash = crypto.createHash('sha256').update(code).digest('hex');
+
+    if (record.attempts > 5 || submittedHash !== record.codeHash) {
+      if (record.attempts >= 5) passwordResetCodes.delete(email);
+      return res.status(400).json({ message: 'کد تأیید اشتباه است یا اعتبار آن پایان یافته است.' });
+    }
+
+    const u = users.find(x => String(x.email).toLowerCase() === email);
+    if (!u) {
+      passwordResetCodes.delete(email);
+      return res.status(400).json({ message: 'درخواست بازیابی معتبر نیست.' });
+    }
+
+    u.passwordHash = await bcrypt.hash(newPassword, 12);
+    saveUsers();
+    passwordResetCodes.delete(email);
+
+    res.json({ message: 'رمز عبور با موفقیت تغییر کرد. اکنون وارد حساب شوید.' });
+  } catch (e) {
+    console.error('Password reset error:', e.message);
     res.status(500).json({ message: 'خطای سرور.' });
   }
 });
@@ -375,7 +589,7 @@ app.post('/api/login', authLimiter, async (req, res) => {
       return res.status(403).json({ message: 'حساب شما مسدود است.' });
     }
 
-    const token = makeToken({ sub: u.id, role: 'user' }, '7d');
+    const token = makeToken({ sub: u.id, role: 'user', ver: Number(u.tokenVersion || 0) }, '7d');
 
     res.json({
       message: 'ورود موفق بود.',
@@ -391,9 +605,39 @@ app.get('/api/me', userAuth, (req, res) => {
   res.json({ user: publicUser(req.user) });
 });
 
+app.post('/api/password/change', userAuth, authLimiter, async (req, res) => {
+  try {
+    const currentPassword = String(req.body?.currentPassword || '');
+    const newPassword = String(req.body?.newPassword || '');
+
+    if (newPassword.length < 8 || newPassword.length > 128) {
+      return res.status(400).json({ message: 'رمز جدید باید حداقل ۸ و حداکثر ۱۲۸ حرف باشد.' });
+    }
+
+    if (!await bcrypt.compare(currentPassword, req.user.passwordHash || '')) {
+      return res.status(400).json({ message: 'رمز فعلی اشتباه است.' });
+    }
+
+    if (currentPassword === newPassword) {
+      return res.status(400).json({ message: 'رمز جدید باید با رمز فعلی متفاوت باشد.' });
+    }
+
+    req.user.passwordHash = await bcrypt.hash(newPassword, 12);
+    req.user.tokenVersion = Number(req.user.tokenVersion || 0) + 1;
+    saveUsers();
+
+    res.json({ message: 'رمز عبور تغییر کرد. لطفاً دوباره وارد شوید.' });
+  } catch (e) {
+    console.error('Change password error:', e.message);
+    res.status(500).json({ message: 'خطای سرور هنگام تغییر رمز.' });
+  }
+});
+
 app.put('/api/profile', userAuth, (req, res) => {
   const name = String(req.body?.name || '').trim().slice(0, 80);
   const photo = String(req.body?.profilePhoto || '').slice(0, 500000);
+  const theme = String(req.body?.theme || '');
+  if (theme === 'dark' || theme === 'light') req.user.theme = theme;
 
   if (name.length >= 2) req.user.name = name;
   if (photo) req.user.profilePhoto = photo;
@@ -406,50 +650,77 @@ app.put('/api/profile', userAuth, (req, res) => {
   });
 });
 
-app.post('/api/kyc', userAuth, (req, res) => {
-  const fullName = String(req.body?.fullName || req.body?.name || '').trim().slice(0, 120);
-  const country = String(req.body?.country || '').trim().slice(0, 80);
-  const documentNumber = String(req.body?.documentNumber || '').trim().slice(0, 80);
+function removeKycUploads(files) {
+  for (const list of Object.values(files || {})) {
+    for (const file of list || []) {
+      try { fs.unlinkSync(file.path); } catch (_) {}
+    }
+  }
+}
 
-  if (fullName.length < 3 || !country || !documentNumber) {
-    return res.status(400).json({ message: 'نام کامل، کشور و شماره سند را وارد کنید.' });
+function detectKycImage(buffer) {
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return { ext: '.jpg' };
+  if (buffer.length >= 8 && buffer.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]))) return { ext: '.png' };
+  if (buffer.length >= 12 && buffer.toString('ascii',0,4) === 'RIFF' && buffer.toString('ascii',8,12) === 'WEBP') return { ext: '.webp' };
+  return null;
+}
+
+app.post('/api/kyc', userAuth, (req,res,next) => {
+  kycUpload(req,res,err => {
+    if (err) {
+      removeKycUploads(req.files);
+      return res.status(400).json({message:err.code==='LIMIT_FILE_SIZE'?'حجم هر عکس نباید بیشتر از ۵ مگابایت باشد.':(err.message||'آپلود عکس ناموفق بود.')});
+    }
+    next();
+  });
+}, (req,res) => {
+  const fullName=String(req.body?.fullName||'').trim().slice(0,120);
+  const country=String(req.body?.country||'').trim().slice(0,80);
+  const documentNumber=String(req.body?.documentNumber||'').trim().slice(0,80);
+  const required=['selfie','documentFront','documentBack'];
+
+  if(fullName.length<3||!country||!documentNumber||required.some(k=>!req.files?.[k]?.[0])){
+    removeKycUploads(req.files);
+    return res.status(400).json({message:'نام، کشور، شماره سند و هر سه عکس الزامی است.'});
   }
 
-  const existing = data.kycSubmissions.find(
-    x => x.userId === req.user.id && x.status === 'pending'
-  );
-
-  if (existing) {
-    return res.status(409).json({ message: 'درخواست شما در حال بررسی است.' });
+  const existing=data.kycSubmissions.find(x=>x.userId===req.user.id&&x.status==='pending');
+  if(existing){
+    removeKycUploads(req.files);
+    return res.status(409).json({message:'درخواست شما در حال بررسی است.'});
   }
 
-  const sub = {
-    id: id('kyc_'),
-    userId: req.user.id,
-    fullName,
-    country,
-    documentNumber,
-    status: 'pending',
-    createdAt: now()
-  };
+  const photos={};
+  try {
+    for(const kind of required){
+      const file=req.files[kind][0];
+      const signature=detectKycImage(fs.readFileSync(file.path).subarray(0,12));
+      if(!signature) throw new Error('یکی از فایل‌ها عکس معتبر JPG، PNG یا WebP نیست.');
+      const expectedPath=file.path.replace(/\.(jpg|png|webp)$/i,signature.ext);
+      if(expectedPath!==file.path) fs.renameSync(file.path,expectedPath);
+      photos[kind]=path.basename(expectedPath);
+    }
+  } catch(error) {
+    removeKycUploads(req.files);
+    for(const name of Object.values(photos)){try{fs.unlinkSync(path.join(PRIVATE_KYC_DIR,name));}catch(_){}}
+    return res.status(400).json({message:error.message||'بررسی عکس‌ها ناموفق بود.'});
+  }
 
+  const sub={id:id('kyc_'),userId:req.user.id,fullName,country,documentNumber,photos,status:'pending',createdAt:now()};
   data.kycSubmissions.unshift(sub);
-  req.user.kycStatus = 'pending';
-
+  req.user.kycStatus='pending';
   saveUsers();
   saveData();
+  return res.status(201).json({message:'درخواست احراز هویت همراه با سه عکس ثبت شد.',status:'pending'});
+});
 
-  res.status(201).json({
-    message: 'درخواست احراز هویت ثبت شد.',
-    status: 'pending'
-  });
-});app.get('/api/wallet', userAuth, (req, res) => {
+app.get('/api/wallet', userAuth, (req, res) => {
   const wallets = req.user.wallets || {};
   const assets = {};
   for (const coin of ['USDT', 'BTC', 'ETH', 'SOL']) {
     const w = wallets[coin] || {};
     assets[coin] = {
-      available: Number(w.available || (coin === 'USDT' ? req.user.balance || 0 : 0)),
+      available: Number(w.available ?? (coin === 'USDT' ? req.user.balance ?? 0 : 0)),
       locked: Number(w.locked || 0)
     };
   }
@@ -460,6 +731,68 @@ app.post('/api/kyc', userAuth, (req, res) => {
     deposits: [],
     notice: 'این نسخه هنوز به بلاکچین وصل نیست.'
   });
+});
+
+app.get('/api/wallet/receive-address', userAuth, async (req, res) => {
+  const xpub = String(process.env.VELTRIX_TRON_XPUB || '').trim();
+
+  if (!xpub) {
+    return res.status(503).json({
+      available: false,
+      message: 'دریافت USDT TRC20 هنوز فعال نشده است.'
+    });
+  }
+
+  try {
+    const { deriveTronAddress } = await import('./hd-wallet/index.js');
+
+    db.exec('BEGIN IMMEDIATE');
+
+    try {
+      const existing = db.prepare(
+        'SELECT address FROM receive_addresses WHERE user_id = ? AND asset = ? AND network = ?'
+      ).get(req.user.id, 'USDT', 'TRC20');
+
+      if (existing) {
+        db.exec('COMMIT');
+        return res.json({
+          available: true,
+          asset: 'USDT',
+          network: 'TRC20',
+          address: existing.address
+        });
+      }
+
+      const row = db.prepare(
+        'SELECT MAX(derivation_index) AS max_index FROM receive_addresses'
+      ).get();
+
+      const index = Number(row.max_index ?? -1) + 1;
+      const address = deriveTronAddress(xpub, index);
+
+      db.prepare(
+        'INSERT INTO receive_addresses (user_id, asset, network, address, derivation_index, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+      ).run(req.user.id, 'USDT', 'TRC20', address, index, Date.now());
+
+      db.exec('COMMIT');
+
+      return res.json({
+        available: true,
+        asset: 'USDT',
+        network: 'TRC20',
+        address
+      });
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch (_) {}
+      throw error;
+    }
+  } catch (error) {
+    console.error('Receive address error:', error.message);
+    return res.status(503).json({
+      available: false,
+      message: 'فعلاً امکان ایجاد آدرس دریافت وجود ندارد.'
+    });
+  }
 });
 
 app.get('/api/history', userAuth, (req, res) => {
@@ -579,10 +912,17 @@ app.post('/api/missions/:id/complete', userAuth, (req, res) => {
   const address = String(req.body?.address || '').trim();
   const network = String(req.body?.network || '').trim().slice(0, 30);
 
+  if (!req.user.wallets || typeof req.user.wallets !== 'object') req.user.wallets = {};
+  if (!req.user.wallets.USDT || typeof req.user.wallets.USDT !== 'object') {
+    req.user.wallets.USDT = { available: Number(req.user.balance || 0), locked: 0 };
+  }
+  const usdt = req.user.wallets.USDT;
+  if (!Number.isFinite(Number(usdt.available))) usdt.available = Number(req.user.balance || 0);
+
   if (
     !Number.isFinite(amount) ||
     amount <= 0 ||
-    amount > Number(req.user.balance || 0) ||
+    amount > Number(usdt.available || 0) ||
     address.length < 8 ||
     !network
   ) {
@@ -591,9 +931,8 @@ app.post('/api/missions/:id/complete', userAuth, (req, res) => {
     });
   }
 
-  req.user.balance = Number(
-    (req.user.balance - amount).toFixed(8)
-  );
+  usdt.available = Number((Number(usdt.available || 0) - amount).toFixed(8));
+  req.user.balance = usdt.available;
 
   const w = {
     id: id('wd_'),
@@ -633,6 +972,11 @@ app.get('/api/withdrawals', userAuth, (req, res) => {
       x => x.userId === req.user.id
     )
   });
+});
+
+app.post('/api/admin/logout', adminAuth, (req, res) => {
+  adminTokenVersion += 1;
+  res.json({ message: 'خروج مدیر موفق بود.' });
 });
 
 /* ورود مدیر - مرحله اول */
@@ -678,15 +1022,6 @@ app.post('/api/admin/login', adminLimiter, async (req, res) => {
       .trim().toLowerCase();
     const password = String(req.body?.password || '');
 
-    console.log('ADMIN SAFE CHECK:', {
-      emailMatch: email === ADMIN_EMAIL,
-      passwordMatch: password === ADMIN_PASSWORD,
-      receivedEmailLength: email.length,
-      configuredEmailLength: ADMIN_EMAIL.length,
-      receivedPasswordLength: password.length,
-      configuredPasswordLength: ADMIN_PASSWORD.length
-    });
-
     if (
       email !== ADMIN_EMAIL ||
       password !== ADMIN_PASSWORD
@@ -697,7 +1032,7 @@ app.post('/api/admin/login', adminLimiter, async (req, res) => {
     }
 
     const token = makeToken(
-      { sub: 'admin', role: 'admin' },
+      { sub: 'admin', role: 'admin', ver: adminTokenVersion },
       '30m'
     );
 
@@ -706,7 +1041,7 @@ app.post('/api/admin/login', adminLimiter, async (req, res) => {
       token
     });
   } catch (error) {
-    console.error('ADMIN LOGIN DEBUG:', error.name, error.message);
+    // جزئیات خطای ورود مدیر در لاگ ثبت نمی‌شود.
     res.status(401).json({
       message: 'ابتدا مرحله اول را تکمیل کنید یا دوباره وارد شوید.'
     });
@@ -774,8 +1109,27 @@ app.get('/api/admin/stats', adminAuth, (req, res) => {
   });
 });
 
-app.get('/api/admin/kyc', adminAuth, (req, res) => {
-  res.json({ submissions: data.kycSubmissions });
+app.get('/api/admin/kyc', adminAuth, (req,res) => {
+  const submissions=data.kycSubmissions.map(({photos,...sub})=>({
+    ...sub,
+    photos:{selfie:!!photos?.selfie,documentFront:!!photos?.documentFront,documentBack:!!photos?.documentBack}
+  }));
+  res.json({submissions});
+});
+
+app.get('/api/admin/kyc/:id/photo/:kind', adminAuth, (req,res) => {
+  const sub=data.kycSubmissions.find(x=>x.id===req.params.id);
+  const kind=req.params.kind;
+  const filename=sub?.photos?.[kind];
+  if(!filename||!['selfie','documentFront','documentBack'].includes(kind)||!/^(selfie|documentFront|documentBack)-[a-f0-9]{32}\.(jpg|png|webp)$/.test(filename)){
+    return res.status(404).json({message:'عکس پیدا نشد.'});
+  }
+  const filePath=path.join(PRIVATE_KYC_DIR,filename);
+  if(!fs.existsSync(filePath)) return res.status(404).json({message:'فایل عکس موجود نیست.'});
+  const ext=path.extname(filename).toLowerCase();
+  res.setHeader('Content-Type',ext==='.jpg'?'image/jpeg':ext==='.png'?'image/png':'image/webp');
+  res.setHeader('Cache-Control','private, no-store');
+  return fs.createReadStream(filePath).pipe(res);
 });
 
 app.post('/api/admin/kyc/:id/review', adminAuth, (req, res) => {
@@ -956,7 +1310,12 @@ app.post('/api/admin/withdrawals/:id/review', adminAuth, (req, res) => {
     const u = users.find(x => x.id === w.userId);
 
     if (u) {
-      u.balance = Number((Number(u.balance || 0) + w.amount).toFixed(8));
+      if (!u.wallets || typeof u.wallets !== 'object') u.wallets = {};
+      if (!u.wallets.USDT || typeof u.wallets.USDT !== 'object') {
+        u.wallets.USDT = { available: Number(u.balance || 0), locked: 0 };
+      }
+      u.wallets.USDT.available = Number((Number(u.wallets.USDT.available || 0) + w.amount).toFixed(8));
+      u.balance = u.wallets.USDT.available;
 
       data.ledger.unshift({
         id: id('tx_'),
@@ -983,21 +1342,68 @@ app.post('/api/admin/withdrawals/:id/review', adminAuth, (req, res) => {
   res.json({ ledger: data.ledger.slice(0, 500) });
 });
 
+const publicSiteSettingKeys = [
+  'siteName', 'siteTitle', 'siteDescription', 'siteLogo',
+  'theme', 'primaryColor', 'fontFamily', 'fontSize',
+  'menuItems', 'menuIcons', 'siteTexts'
+];
+
+app.get('/api/site-settings', (req, res) => {
+  const settings = {};
+  for (const key of publicSiteSettingKeys) {
+    if (data.settings[key] !== undefined) settings[key] = data.settings[key];
+  }
+  res.json({ settings });
+});
+
 app.get('/api/admin/settings', adminAuth, (req, res) => {
   res.json({ settings: data.settings });
 });
 
 app.patch('/api/admin/settings', adminAuth, (req, res) => {
-  const reward = Number(req.body?.referralReward);
+  const body = req.body || {};
+  const reward = Number(body.referralReward);
 
   if (Number.isFinite(reward) && reward > 0 && reward <= 100) {
     data.settings.referralReward = reward;
   }
 
-  saveData();
-  res.json({ settings: data.settings });
-});
+  const limits = {
+    siteName: 60,
+    siteTitle: 120,
+    siteDescription: 2000,
+    siteLogo: 2000,
+    fontFamily: 80
+  };
 
+  for (const [key, max] of Object.entries(limits)) {
+    if (typeof body[key] === 'string' && body[key].length <= max) {
+      data.settings[key] = body[key];
+    }
+  }
+
+  if (body.theme === 'dark' || body.theme === 'light') data.settings.theme = body.theme;
+  if (typeof body.primaryColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(body.primaryColor)) data.settings.primaryColor = body.primaryColor;
+  if (Number.isInteger(body.fontSize) && body.fontSize >= 12 && body.fontSize <= 24) data.settings.fontSize = body.fontSize;
+
+  if (Array.isArray(body.menuItems) && body.menuItems.length <= 20 &&
+      body.menuItems.every(x => typeof x === 'string' && x.length <= 40)) {
+    data.settings.menuItems = body.menuItems;
+  }
+
+  if (body.menuIcons && typeof body.menuIcons === 'object' &&
+      !Array.isArray(body.menuIcons) && JSON.stringify(body.menuIcons).length <= 5000) {
+    data.settings.menuIcons = body.menuIcons;
+  }
+
+  if (body.siteTexts && typeof body.siteTexts === 'object' &&
+      !Array.isArray(body.siteTexts) && JSON.stringify(body.siteTexts).length <= 10000) {
+    data.settings.siteTexts = body.siteTexts;
+  }
+
+  saveData();
+  res.json({ settings: data.settings, message: 'تنظیمات ذخیره شد.' });
+});
 
 if (!Array.isArray(data.trades)) data.trades = [];
 
@@ -1088,6 +1494,8 @@ app.post('/api/trade', userAuth, async (req, res) => {
       asset.available = Number((Number(asset.available || 0) - quantity).toFixed(8));
       usdt.available = Number((Number(usdt.available || 0) + total).toFixed(8));
     }
+
+    user.balance = Number(Number(usdt.available || 0).toFixed(8));
 
     const trade = {
       id: id('trade_'),
@@ -1201,6 +1609,7 @@ app.get('/api/trades', userAuth, (req, res) => {
 
 app.use(require('express').static(path.join(__dirname, '../dist')));
 
+app.use((req,res,next)=>{console.log('DEBUG 404:',req.method,JSON.stringify(req.originalUrl),JSON.stringify(req.path));next();});
 app.use((req, res) => {
   res.status(404).json({ message: 'مسیر پیدا نشد.' });
 });
@@ -1210,8 +1619,9 @@ app.use((err, req, res, next) => {
   res.status(500).json({ message: 'خطای داخلی سرور.' });
 });
 
+console.log('REGISTERED ROUTES:', app.router.stack.filter(x => x.route).map(x => ({path:x.route.path,methods:x.route.methods})));
 app.listen(PORT, HOST, () => {
   console.log(`CRYPTO WALLET API running at http://${HOST}:${PORT}`);
-  console.log('Database: local JSON files (prototype mode)');
+  console.log('Database: SQLite (users and wallets); JSON (exchange data)');
 });
 0

@@ -108,3 +108,519 @@ input{width:100%;padding:14px;background:#171a19;border:1px solid #62572f;border
   margin-left:6px;
   border-radius:50%;
 }
+
+
+/* Admin mobile layout */
+.admin-dashboard {
+  width: 100%;
+  max-width: 100%;
+  padding: 14px 10px 35px;
+  overflow-x: hidden;
+  text-align: right;
+}
+.admin-dashboard * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.admin-dashboard .topbar {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.admin-dashboard .topbar strong {
+  overflow-wrap: anywhere;
+}
+.admin-dashboard .topbar .logout {
+  width: auto;
+  flex: 0 1 auto;
+  margin-top: 0;
+}
+.admin-dashboard .panel {
+  width: 100%;
+  padding: 16px 12px;
+  text-align: right;
+}
+.admin-dashboard .panel .coin {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 4px;
+  overflow: hidden;
+}
+.admin-dashboard .panel .coin > div:first-child {
+  flex: 1 1 100%;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.admin-dashboard .panel .coin small,
+.admin-dashboard .panel .coin strong {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.admin-dashboard .panel .coin .coin-right {
+  flex: 1 1 100%;
+  text-align: right;
+}
+.admin-dashboard .panel .coin > input,
+.admin-dashboard .panel .coin > button,
+.admin-dashboard .panel .coin > select {
+  width: 100%;
+  max-width: 100%;
+  flex: 1 1 100%;
+}
+.admin-dashboard .panel input,
+.admin-dashboard .panel textarea,
+.admin-dashboard .panel select {
+  max-width: 100%;
+  min-width: 0;
+}
+.admin-dashboard button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.admin-dashboard h1,
+.admin-dashboard h2,
+.admin-dashboard p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 380px) {
+  .admin-dashboard {
+    padding-right: 7px;
+    padding-left: 7px;
+  }
+  .admin-dashboard .panel {
+    padding: 13px 9px;
+  }
+}
+.verified-status{color:#22c55e;font-weight:800;display:inline-block;margin:0 6px;}
+
+.topbar-actions{display:flex;align-items:center;gap:8px;direction:ltr}
+.topbar-avatar{width:44px;height:44px;border-radius:50%;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:#263244;flex-shrink:0;border:1px solid #9c812c}
+.topbar-avatar img{width:100%;height:100%;object-fit:cover}
+.topbar-avatar span{font-size:27px}
+.dashboard{overscroll-behavior-y:contain}
+
+.topbar-actions{display:flex;align-items:center;justify-content:flex-start}
+.avatar-box{display:flex;flex-direction:column;align-items:center;gap:3px}
+.topbar-avatar-picker{display:block;margin:0;padding:0;cursor:pointer}
+.topbar-avatar-picker input{display:none}
+.topbar-avatar{width:48px;height:48px;border-radius:50%;overflow:hidden;display:flex;align-items:center;justify-content:center;background:#263244;flex-shrink:0;border:2px solid #d5a914;font-size:26px;cursor:pointer}
+.topbar-avatar img{width:100%;height:100%;object-fit:cover}
+.avatar-verify{font-size:11px;color:#22c55e;font-weight:bold;line-height:1.2}
+
+/* حالت شب و روز مستقل برای هر کاربر */
+.theme-toggle{width:36px;height:36px;padding:0;margin:0 7px;border-radius:50%;border:1px solid #b69a3c;background:#292719;color:inherit;font-size:18px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.theme-light{background:#f4f6fa!important;color:#202633!important}
+body:has(.theme-light){background:#f4f6fa!important;color:#202633!important}
+.theme-light .topbar{border-bottom-color:#d6dce5}
+.theme-light .welcome,.theme-light h1,.theme-light h2,.theme-light h3,.theme-light p,.theme-light label,.theme-light strong,.theme-light small{color:#202633}
+.theme-light .panel,.theme-light .auth{background:#fff!important;color:#202633!important;border:1px solid #dce2eb;box-shadow:0 5px 20px #17203312}
+.theme-light .balance-card{background:linear-gradient(135deg,#e9eef8,#fff)!important;border:1px solid #d8e0ed;box-shadow:0 5px 20px #17203312}
+.theme-light .balance-card h1{color:#9a7410}
+.theme-light input,.theme-light textarea,.theme-light select{background:#fff!important;color:#202633!important;border:1px solid #cbd3df}
+.theme-light .tabs button{background:#edf1f7;color:#29364a;border-color:#d2dae6}
+.theme-light .coin,.theme-light .asset,.theme-light .history-item{background:#fff!important;color:#202633!important;border-color:#dce2eb}
+.theme-light .bottom-nav{background:#fff!important;border-color:#dce2eb}
+.theme-light .bottom-nav button{color:#29364a}
+.theme-light .theme-toggle{background:#fff;border-color:#cbd3df}
+
+.logout.forgot-password{background:#dc2626!important;color:#fff!important;border:1px solid #b91c1c!important}
+
+/* ===== CRYPTO WALLET PREMIUM MOBILE DESIGN ===== */
+:root{
+  --gold:#f0bd35;
+  --gold-light:#ffe49a;
+  --bg:#090d13;
+  --surface:#141b25;
+  --border:#293342;
+  --muted:#94a0b2;
+}
+body{
+  background:
+    radial-gradient(ellipse at 50% -10%,#49340e 0%,transparent 48%),
+    linear-gradient(160deg,#080b10,#101722 65%,#080b10)!important;
+  color:#f5f7fa;
+  font-family:Inter,Arial,Tahoma,sans-serif;
+}
+.app{
+  max-width:480px;
+  padding:18px 15px 28px;
+}
+.dashboard{
+  padding-top:12px;
+}
+.brand{
+  font-weight:800;
+  letter-spacing:.4px;
+}
+.logo{
+  color:var(--gold);
+  text-shadow:0 0 25px #eab52b55;
+}
+.topbar{
+  border-bottom:1px solid #ffffff12;
+  padding:13px 3px 17px;
+}
+.auth,.panel{
+  background:linear-gradient(145deg,#192330,#111720 75%)!important;
+  border:1px solid #344153!important;
+  border-radius:22px;
+  box-shadow:0 14px 35px #0005, inset 0 1px #ffffff09;
+}
+.auth{
+  padding:25px 20px;
+}
+.tabs button{
+  background:#202b39;
+  border:1px solid #39485a;
+  color:#dce4ee;
+  border-radius:13px;
+  font-weight:700;
+  transition:.2s;
+}
+.tabs button:focus,.tabs button:hover{
+  background:#443516;
+  border-color:var(--gold);
+}
+input,textarea,select{
+  background:#0d141e!important;
+  border:1px solid #354355!important;
+  border-radius:13px!important;
+  color:#fff!important;
+  padding:15px!important;
+  outline:none;
+}
+input:focus,textarea:focus,select:focus{
+  border-color:var(--gold)!important;
+  box-shadow:0 0 0 3px #f0bd3520;
+}
+label{
+  color:#d9c58e;
+  font-weight:600;
+}
+.submit,.logout{
+  background:linear-gradient(110deg,#bd8918,#ffdc70)!important;
+  color:#17130a!important;
+  border:0!important;
+  border-radius:14px!important;
+  font-weight:800;
+  box-shadow:0 6px 18px #d5a91425;
+  transition:transform .2s,filter .2s;
+}
+.submit:active,.actions button:active{
+  transform:scale(.97);
+}
+.balance-card{
+  background:
+    radial-gradient(circle at 90% 10%,#ffffff19,transparent 38%),
+    linear-gradient(125deg,#614817,#252c35 65%,#17202c)!important;
+  border:1px solid #d8b34b88;
+  border-radius:25px;
+  padding:25px 21px;
+  box-shadow:0 15px 35px #0006,inset 0 1px #ffffff25;
+}
+.balance-card p{
+  color:#e1d2a7;
+}
+.balance-card h1{
+  color:#ffe29a;
+  font-size:37px;
+  font-weight:800;
+  letter-spacing:0;
+}
+.actions{
+  gap:10px;
+}
+.actions button{
+  border:1px solid #f8d77b;
+  border-radius:13px;
+  background:linear-gradient(120deg,#d5a326,#f6d46d);
+  color:#191306;
+  font-weight:800;
+  box-shadow:0 5px 15px #0003;
+}
+.section-title{
+  margin-top:27px;
+}
+.section-title h2{
+  color:#f5d783;
+  font-weight:800;
+}
+.coin-list{
+  background:#141c27;
+  border:1px solid #303c4c;
+  border-radius:20px;
+  padding:5px 14px;
+}
+.coin{
+  border-bottom:1px solid #ffffff10;
+  padding:17px 3px;
+}
+.coin-icon{
+  box-shadow:0 4px 12px #0005;
+}
+.coin-left strong,.coin-right strong{
+  color:#f1f4f8;
+}
+.coin-left small,.coin-right small{
+  color:#9ba8b9;
+}
+.bottom-nav{
+  background:#111925f5;
+  border:1px solid #354153;
+  border-radius:19px;
+  box-shadow:0 8px 28px #0008;
+  padding:11px 5px;
+  backdrop-filter:blur(18px);
+}
+.bottom-nav button{
+  color:#c4a957;
+  transition:.2s;
+}
+.bottom-nav button:active{
+  transform:scale(.93);
+}
+.bottom-nav small{
+  color:#aeb9c8;
+}
+.iconbtn{
+  background:#202b39;
+  border:1px solid #455368;
+  border-radius:12px;
+}
+.notice,.secure{
+  color:#9aa7b7;
+}
+.market-chart{
+  border:1px solid #303c4c;
+  border-radius:17px;
+  box-shadow:0 8px 22px #0004;
+}
+@media(max-width:380px){
+  .app{padding-left:11px;padding-right:11px}
+  .balance-card h1{font-size:31px}
+  .auth{padding:20px 15px}
+}
+/* Light theme compatibility */
+.theme-light{
+  --surface:#fff;
+  --border:#dce2eb;
+}
+.theme-light .auth,
+.theme-light .panel{
+  background:#fff!important;
+  border:1px solid #dce2eb!important;
+}
+.theme-light .coin-list{
+  background:#fff;
+  border-color:#dce2eb;
+}
+.theme-light .coin-left strong,
+.theme-light .coin-right strong{
+  color:#202633;
+}
+.theme-light .bottom-nav{
+  background:#fff;
+}
+.theme-light .balance-card{
+  background:linear-gradient(135deg,#e9eef8,#fff)!important;
+}
+
+/* ===== VELTRIX GOLD BRAND ===== */
+.logo{
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:48px;
+  height:48px;
+  min-width:48px;
+  border:1px solid #d6ad43;
+  border-radius:15px;
+  background:linear-gradient(145deg,#30240c,#111720);
+  color:#f5cc62;
+  box-shadow:0 0 20px #e8b93b30,inset 0 1px #fff2;
+  font-size:29px;
+  font-weight:900;
+}
+.logo b{
+  font-size:30px;
+  line-height:1;
+  color:#f5cc62;
+  text-shadow:0 0 12px #f5cc6270;
+}
+.veltrix-crown{
+  position:absolute;
+  top:-9px;
+  right:50%;
+  transform:translateX(50%);
+  font-size:17px;
+  color:#ffe08a;
+  text-shadow:0 0 9px #f5cc62;
+}
+.veltrix-brand-copy{
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+}
+.veltrix-brand-copy strong{
+  color:#f5d47a;
+  font-size:17px;
+  letter-spacing:1px;
+}
+.veltrix-brand-copy small,
+.veltrix-slogan{
+  color:#b9a36b;
+  font-size:9px;
+  letter-spacing:1px;
+  direction:ltr;
+}
+.veltrix-slogan{
+  text-align:center;
+  margin:8px 0 18px;
+}
+
+.language-select{width:auto!important;min-width:76px;max-width:118px;padding:8px 25px 8px 8px!important;border:1px solid #d6ad43!important;border-radius:11px!important;background:#141b25!important;color:#f5d47a!important;font-size:12px!important;font-weight:700}.language-select option{background:#141b25;color:#fff}
+
+/* VELTRIX login preferences */
+.auth-preferences{
+  display:flex;
+  direction:ltr;
+  justify-content:space-between;
+  align-items:flex-start;
+  width:100%;
+  gap:12px;
+  margin:0 auto 18px;
+}
+.auth-language{
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:5px;
+}
+.auth-language label,
+.account-language label{
+  color:#f5d47a;
+  font-size:12px;
+  font-weight:700;
+}
+.auth-preferences .theme-toggle{
+  margin:0;
+}
+.account-language{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+  margin:12px 0 18px;
+}
+
+/* Top corner controls on login screen */
+.app:has(.auth-preferences){
+  position:relative;
+}
+.auth-preferences{
+  position:absolute;
+  top:14px;
+  left:14px;
+  right:14px;
+  width:auto;
+  margin:0;
+  z-index:10;
+  direction:ltr;
+  align-items:center;
+}
+.auth-language{
+  position:relative;
+  display:block;
+  width:150px;
+  height:42px;
+}
+.language-button-label{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  width:100%;
+  height:100%;
+  box-sizing:border-box;
+  padding:8px 25px 8px 10px;
+  border:1px solid #d6ad43;
+  border-radius:13px;
+  background:#141b25;
+  color:#f5d47a;
+  font-size:13px;
+  font-weight:700;
+  white-space:nowrap;
+}
+.auth-language .language-button-label:after{
+  content:"⌄";
+  position:absolute;
+  right:11px;
+  font-size:18px;
+}
+.auth-language .language-select{
+  position:absolute;
+  inset:0;
+  width:100%!important;
+  height:100%;
+  max-width:none!important;
+  opacity:0;
+  cursor:pointer;
+}
+.auth-preferences .theme-toggle{
+  width:42px;
+  height:42px;
+  border-radius:50%;
+}
+
+/* Admin panel vertical scrolling fix */
+.admin-dashboard {
+  min-height: 100vh;
+  height: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-bottom: 60px;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Fix logo click behind login preferences */
+.auth-preferences{
+  pointer-events:none;
+}
+.auth-preferences .auth-language,
+.auth-preferences .theme-toggle{
+  pointer-events:auto;
+}
+
+/* VELTRIX admin page scrolling */
+html, body {
+  height: auto !important;
+  min-height: 100% !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}
+body:has(.admin-dashboard) {
+  position: static !important;
+  overflow-y: auto !important;
+}
+.app.admin-dashboard {
+  position: relative !important;
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  height: auto !important;
+  min-height: 100vh !important;
+  max-height: none !important;
+  overflow: visible !important;
+  padding-bottom: 100px !important;
+  touch-action: pan-y !important;
+}
+
+.not-verified-status{
+  color:#f59e0b;
+  font-weight:800;
+  display:inline-block;
+  margin:0 6px;
+}

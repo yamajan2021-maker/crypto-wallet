@@ -1,6 +1,7 @@
 import 'dotenv/config';
-import fs from 'node:fs';
 import readline from 'node:readline/promises';
+import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 
 const rl = readline.createInterface({
   input: process.stdin,
@@ -8,6 +9,8 @@ const rl = readline.createInterface({
 });
 
 const ask = async (q) => (await rl.question(q)).trim();
+const DB_FILE = fileURLToPath(new URL('./database/exchange.sqlite', import.meta.url));
+let db;
 
 try {
   const email = (await ask('ایمیل مدیر: ')).toLowerCase();
@@ -20,21 +23,26 @@ try {
     console.log('\nدسترسی رد شد؛ ایمیل یا رمز اشتباه است.');
     process.exitCode = 1;
   } else {
+    db = new DatabaseSync(DB_FILE);
+    db.exec('PRAGMA busy_timeout = 5000;');
+
     console.log('\nورود مدیر موفق بود.');
+    console.log('منبع اطلاعات: SQLite');
 
-    const DB = './server/users.json';
-
-    function loadUsers() {
-      return JSON.parse(fs.readFileSync(DB, 'utf8'));
-    }
-
-    function saveUsers(users) {
-      fs.writeFileSync(DB, JSON.stringify(users, null, 2));
-    }
+    const getUsers = () => {
+      return db.prepare('SELECT id, user_data FROM users ORDER BY rowid').all()
+        .map(row => {
+          const user = JSON.parse(row.user_data);
+          if (!user || user.id !== row.id) {
+            throw new Error('شناسه کاربر در SQLite نامعتبر است.');
+          }
+          return user;
+        });
+    };
 
     while (true) {
-      console.log('\n========== پنل مدیریت ==========');
-      console.log('1. نمایش تمام کاربران');
+      console.log('\n========== پنل مدیریت VELTRIX ==========');
+      console.log('1. نمایش کاربران');
       console.log('2. تغییر وضعیت KYC کاربر');
       console.log('3. آمار کاربران');
       console.log('0. خروج');
@@ -42,20 +50,20 @@ try {
       const choice = await ask('\nشماره گزینه: ');
 
       if (choice === '1') {
-        const users = loadUsers();
+        const users = getUsers();
         console.log('\nتعداد کاربران:', users.length);
 
         users.forEach((u, i) => {
           console.log('\n--------------------');
           console.log('شماره:', i + 1);
-          console.log('نام:', u.name);
-          console.log('ایمیل:', u.email);
-          console.log('وضعیت KYC:', u.kycStatus);
-          console.log('تاریخ ثبت:', u.createdAt);
+          console.log('نام:', u.name || '-');
+          console.log('ایمیل:', u.email || '-');
+          console.log('وضعیت KYC:', u.kycStatus || 'not_verified');
+          console.log('تاریخ ثبت:', u.createdAt || '-');
         });
 
       } else if (choice === '2') {
-        const users = loadUsers();
+        const users = getUsers();
 
         if (!users.length) {
           console.log('هیچ کاربری وجود ندارد.');
@@ -63,7 +71,7 @@ try {
         }
 
         users.forEach((u, i) => {
-          console.log(`${i + 1}. ${u.email} | ${u.kycStatus}`);
+          console.log(`${i + 1}. ${u.email || u.id} | ${u.kycStatus || 'not_verified'}`);
         });
 
         const number = Number(await ask('\nشماره کاربر: '));
@@ -87,21 +95,35 @@ try {
           '4': 'rejected'
         };
 
-        if (!statuses[statusChoice]) {
+        const newStatus = statuses[statusChoice];
+
+        if (!newStatus) {
           console.log('وضعیت نامعتبر است.');
           continue;
         }
 
-        users[number - 1].kycStatus = statuses[statusChoice];
-        saveUsers(users);
-        console.log('\nوضعیت KYC کاربر تغییر کرد.');
+        const selected = users[number - 1];
+
+        const result = db.prepare(`
+          UPDATE users
+          SET user_data = json_set(user_data, '$.kycStatus', ?)
+          WHERE id = ?
+        `).run(newStatus, String(selected.id));
+
+        if (Number(result.changes) !== 1) {
+          console.log('تغییر انجام نشد؛ کاربر در دیتابیس پیدا نشد.');
+          continue;
+        }
+
+        console.log('\nوضعیت KYC در SQLite تغییر کرد.');
 
       } else if (choice === '3') {
-        const users = loadUsers();
+        const users = getUsers();
+
         console.log('\nمجموع کاربران:', users.length);
         console.log('تأییدشده:', users.filter(u => u.kycStatus === 'verified').length);
         console.log('در انتظار:', users.filter(u => u.kycStatus === 'pending').length);
-        console.log('تأییدنشده:', users.filter(u => u.kycStatus === 'not_verified').length);
+        console.log('تأییدنشده:', users.filter(u => !u.kycStatus || u.kycStatus === 'not_verified').length);
         console.log('ردشده:', users.filter(u => u.kycStatus === 'rejected').length);
 
       } else if (choice === '0') {
@@ -115,6 +137,8 @@ try {
   }
 } catch (error) {
   console.log('خطا:', error.message);
+  process.exitCode = 1;
 } finally {
+  if (db) db.close();
   rl.close();
 }
