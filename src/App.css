@@ -624,3 +624,118 @@ body:has(.admin-dashboard) {
   display:inline-block;
   margin:0 6px;
 }
+
+/* ===== VELTRIX GOLD GLASS DESIGN ===== */
+
+body:not(:has(.theme-light)){
+  background:
+    radial-gradient(ellipse at 75% 35%,#c99b1940,transparent 35%),
+    radial-gradient(ellipse at 20% 70%,#92700c45,transparent 40%),
+    repeating-radial-gradient(ellipse at 55% 48%,transparent 0 95px,#d4af3722 97px 100px,transparent 103px 160px),
+    linear-gradient(145deg,#080b0d,#19170d,#080b0d)!important;
+  background-attachment:fixed!important;
+}
+
+.app{
+  max-width:760px;
+  padding:15px 12px 30px;
+}
+
+.app:not(.theme-light) .panel,
+.app:not(.theme-light) .auth{
+  background:linear-gradient(135deg,#292b28b8,#69551d55,#151719d9)!important;
+  backdrop-filter:blur(22px);
+  -webkit-backdrop-filter:blur(22px);
+  border:1px solid #d4af3740!important;
+  border-radius:23px;
+  box-shadow:0 12px 35px #0005,inset 0 1px #ffffff15;
+  padding:22px 17px;
+}
+
+.app:not(.theme-light) .panel h2{
+  color:#fff5d9;
+  text-align:start;
+  font-size:21px;
+}
+
+.app:not(.theme-light) .panel p{
+  color:#dedbd0;
+  line-height:1.9;
+  font-size:14px;
+}
+
+.app:not(.theme-light) .balance-card{
+  background:linear-gradient(135deg,#b38b244d,#26251bc9,#69501466)!important;
+  backdrop-filter:blur(20px);
+  border:1px solid #d4af3766;
+  border-radius:24px;
+}
+
+.app:not(.theme-light) .coin-list{
+  background:#171a1bb8;
+  backdrop-filter:blur(18px);
+  border-color:#d4af3733;
+}
+
+.app:not(.theme-light) input,
+.app:not(.theme-light) textarea,
+.app:not(.theme-light) select{
+  background:#ffffff0b!important;
+  border:1px solid #ffffff25!important;
+  color:#fff!important;
+}
+
+.app:not(.theme-light) select option{
+  background:#191b1d;
+  color:white;
+}
+
+.submit,.actions button{
+  background:linear-gradient(110deg,#ffcf00,#ffad00)!important;
+  color:#171106!important;
+  border:0!important;
+  border-radius:12px!important;
+  box-shadow:0 5px 18px #ffc00025;
+  min-height:46px;
+}
+
+.app:not(.theme-light) .bottom-nav{
+  background:#151719f2;
+  border:1px solid #d4af3740;
+  border-radius:16px;
+  gap:8px;
+  padding:9px;
+  z-index:20;
+}
+
+.bottom-nav button{
+  flex:0 0 auto;
+  min-width:100px;
+  flex-direction:row;
+  gap:8px;
+  padding:13px 10px;
+  border-radius:12px;
+}
+
+.bottom-nav small{
+  font-size:12px;
+}
+
+.app:not(.theme-light) .bottom-nav button.active{
+  background:#d4af3725;
+  color:#ffd447;
+  border-inline-start:3px solid #ffc400;
+}
+
+.app:not(.theme-light) .topbar{
+  background:#15171980;
+  border-bottom:1px solid #d4af3733;
+  border-radius:12px;
+  padding:14px 8px;
+}
+
+@media(max-width:480px){
+  .app{padding:12px 10px 25px}
+  .bottom-nav button{min-width:90px}
+  .balance-card h1{font-size:32px}
+}
