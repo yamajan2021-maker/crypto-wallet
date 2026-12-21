@@ -56,3 +56,4 @@ server/exchange-data.json
 # Additional local backups
 src/*.market-backup
 src/*.pre-market
+secure-wallet/*keystore*.json

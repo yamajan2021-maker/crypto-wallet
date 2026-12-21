@@ -187,7 +187,7 @@ export default function App(){
     const w=value(0),h=value(1),r=value(2),m=value(3),wd=value(4);
 
     setWallet(w);
-    setDeposits(w.deposits||[]);
+    request('/deposits',t).then(dp=>setDeposits(dp.deposits||[])).catch(e=>console.error('خطای دریافت واریزی‌ها:',e));
     setHistory(h.transactions||[]);
     setReferral(r);
     setMissions(m.missions||[]);
@@ -731,9 +731,36 @@ function logout(){
       </form>
     </section>
     <section className="panel">
+      <h2>درخواست‌های واریز</h2>
+      <p>تعداد درخواست‌ها: {adminDeposits.length} | در انتظار بررسی: {adminDeposits.filter(d=>d.status==='pending').length}</p>
+      {adminDeposits.length===0 && <p>درخواستی برای واریز ثبت نشده است.</p>}
+      {adminDeposits.map(d=><div className="coin" key={d.id}>
+        <div>
+          <strong>{d.amount} USDT</strong>
+          <small>روش: {d.method} • شبکه: {d.network}</small>
+          <small>شماره پیگیری: {d.reference}</small>
+          <small>شناسه کاربر: {d.userId}</small>
+          <small>وضعیت: {d.status}</small>
+        </div>
+        {d.status==='pending' && <>
+          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'approve'})}>تأیید و افزودن به موجودی</button>
+          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'reject'})}>رد درخواست</button>
+        </>}
+      </div>)}
+    </section>
+
+    <section className="panel">
       <h2>درخواست‌های برداشت</h2>
       {adminWithdrawals.map(w=><div className="coin" key={w.id}>
-        <div><strong>{w.amount} USDT</strong><small>{w.network} • {w.address}</small><small>{w.status}</small></div>
+        <div>
+          <strong>{w.amount} USDT</strong>
+          <small>{w.network} • {w.address}</small>
+          <small>وضعیت: {{pending:'در انتظار بررسی',approved:'تأیید شده؛ پرداخت نشده',sending:'در حال ارسال',broadcast:'ارسال‌شده به شبکه',completed:'پرداخت تکمیل شد',rejected:'رد شده',unknown:'وضعیت نامشخص؛ نیازمند بررسی'}[w.status] || w.status}</small>
+          {w.txid && <>
+            <small style={{wordBreak:'break-all'}}>TXID: {w.txid}</small>
+            <small><a href={'https://tronscan.org/#/transaction/'+encodeURIComponent(w.txid)} target="_blank" rel="noopener noreferrer">مشاهده تراکنش در TronScan</a></small>
+          </>}
+        </div>
         {w.status==='pending'&&<>
           <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'approve'})}>تأیید</button>
           <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'reject'})}>رد</button>

@@ -35,10 +35,41 @@ const USERS_FILE = path.join(__dirname, 'users.json');
 const DATA_FILE = path.join(__dirname, 'exchange-data.json');
 
 const { DatabaseSync } = require('node:sqlite');
+
+// WITHDRAWALS_SQLITE_CONNECTED
+const withdrawalDb = new DatabaseSync(path.join(__dirname, 'database', 'exchange.sqlite'));
+withdrawalDb.exec(`
+CREATE TABLE IF NOT EXISTS withdrawals (
+ id TEXT PRIMARY KEY, user_id TEXT NOT NULL, amount REAL NOT NULL,
+ address TEXT NOT NULL, network TEXT NOT NULL, status TEXT NOT NULL,
+ txid TEXT, payload_json TEXT NOT NULL, created_at TEXT, updated_at TEXT
+);
+CREATE UNIQUE INDEX IF NOT EXISTS withdrawals_txid_unique
+ON withdrawals(txid) WHERE txid IS NOT NULL AND txid <> '';
+`);
+function readSqlWithdrawals() {
+ return withdrawalDb.prepare('SELECT payload_json FROM withdrawals ORDER BY created_at DESC')
+ .all().map(r => JSON.parse(r.payload_json));
+}
+function writeSqlWithdrawal(w) {
+ withdrawalDb.prepare(`
+ INSERT INTO withdrawals(id,user_id,amount,address,network,status,txid,payload_json,created_at,updated_at)
+ VALUES(?,?,?,?,?,?,?,?,?,?)
+ ON CONFLICT(id) DO UPDATE SET status=excluded.status,
+ txid=COALESCE(excluded.txid,withdrawals.txid),
+ payload_json=excluded.payload_json,updated_at=excluded.updated_at
+ `).run(w.id,w.userId,Number(w.amount),w.address,w.network,w.status||'pending',
+ w.txid||null,JSON.stringify(w),w.createdAt||null,w.updatedAt||w.reviewedAt||null);
+}
+
+
 const DB_FILE = path.join(__dirname, 'database', 'exchange.sqlite');
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 
 const db = new DatabaseSync(DB_FILE);
+const { setup: setupChainCredit } = require('./chain-credit.cjs');
+const { scan: scanTronDeposits } = require('./tron-scanner.cjs');
+setupChainCredit(db);
 db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
 db.exec('PRAGMA journal_mode = WAL;');
 
@@ -138,6 +169,7 @@ function initialData() {
   return {
     missions: [],
     withdrawals: [],
+    deposits: [],
     ledger: [],
     kycSubmissions: [],
     settings: { referralReward: 2, missionDefaultReward: 2, currency: 'USDT' }
@@ -184,6 +216,7 @@ let data = Object.assign(initialData(), readJson(DATA_FILE, {}));
 
 if (!Array.isArray(data.missions)) data.missions = [];
 if (!Array.isArray(data.withdrawals)) data.withdrawals = [];
+if (!Array.isArray(data.deposits)) data.deposits = [];
 if (!Array.isArray(data.ledger)) data.ledger = [];
 if (!Array.isArray(data.kycSubmissions)) data.kycSubmissions = [];
 
@@ -728,8 +761,13 @@ app.get('/api/wallet', userAuth, (req, res) => {
     balance: assets.USDT.available,
     currency: 'USDT',
     wallets: assets,
-    deposits: [],
-    notice: 'این نسخه هنوز به بلاکچین وصل نیست.'
+    deposits: db.prepare("SELECT id, tx_hash, amount_raw, decimals, network, status, detected_at FROM blockchain_deposits WHERE user_id = ? ORDER BY detected_at DESC").all(req.user.id).map(d => ({
+      id: d.id, amount: Number(d.amount_raw) / (10 ** Number(d.decimals)),
+      method: 'واریز بلاکچینی', network: d.network,
+      reference: d.tx_hash, status: d.status,
+      source: 'blockchain', createdAt: new Date(d.detected_at).toISOString()
+    })),
+    notice: 'واریزهای واقعی TRC20 پس از تأیید شبکه نمایش داده می‌شوند.'
   });
 });
 
@@ -907,71 +945,137 @@ app.post('/api/missions/:id/complete', userAuth, (req, res) => {
     reward: m.reward,
     balance: req.user.balance
   });
-});app.post('/api/withdrawals', userAuth, requireVerified, (req, res) => {
+});
+app.post('/api/withdrawals', userAuth, requireVerified, (req, res) => {
   const amount = Number(req.body?.amount);
   const address = String(req.body?.address || '').trim();
-  const network = String(req.body?.network || '').trim().slice(0, 30);
+  const network = String(req.body?.network || '').trim().toUpperCase();
+  const usdt = req.user.wallets?.USDT;
 
-  if (!req.user.wallets || typeof req.user.wallets !== 'object') req.user.wallets = {};
-  if (!req.user.wallets.USDT || typeof req.user.wallets.USDT !== 'object') {
-    req.user.wallets.USDT = { available: Number(req.user.balance || 0), locked: 0 };
+  if (!Number.isFinite(amount) || amount <= 0 ||
+      !address.startsWith('T') || network !== 'TRC20' ||
+      !usdt || amount > Number(usdt.available || 0)) {
+    return res.status(400).json({message:'مبلغ، موجودی یا اطلاعات TRC20 نامعتبر است.'});
   }
-  const usdt = req.user.wallets.USDT;
-  if (!Number.isFinite(Number(usdt.available))) usdt.available = Number(req.user.balance || 0);
-
-  if (
-    !Number.isFinite(amount) ||
-    amount <= 0 ||
-    amount > Number(usdt.available || 0) ||
-    address.length < 8 ||
-    !network
-  ) {
-    return res.status(400).json({
-      message: 'مبلغ، شبکه یا آدرس نامعتبر است.'
-    });
-  }
-
-  usdt.available = Number((Number(usdt.available || 0) - amount).toFixed(8));
-  req.user.balance = usdt.available;
 
   const w = {
-    id: id('wd_'),
-    userId: req.user.id,
-    amount,
-    address,
-    network,
-    status: 'pending',
-    createdAt: now()
+    id:id('wd_'), userId:req.user.id, amount,
+    address, network, status:'pending', createdAt:now()
   };
 
-  data.withdrawals.unshift(w);
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const wallet = db.prepare(
+      'SELECT available FROM wallets WHERE user_id=? AND asset=?'
+    ).get(req.user.id, 'USDT');
 
-  data.ledger.unshift({
-    id: id('tx_'),
-    eventId: `withdrawal-hold:${w.id}`,
-    userId: req.user.id,
-    type: 'withdrawal_hold',
-    amount: -amount,
-    currency: 'USDT',
-    note: 'مبلغ در انتظار تأیید برداشت',
-    createdAt: now()
-  });
+    if (!wallet || Number(wallet.available) < amount) {
+      db.exec('ROLLBACK');
+      return res.status(400).json({message:'موجودی کافی نیست.'});
+    }
 
-  saveUsers();
-  saveData();
+    const balance = Number((Number(wallet.available)-amount).toFixed(8));
+    db.prepare('UPDATE wallets SET available=? WHERE user_id=? AND asset=?')
+      .run(balance, req.user.id, 'USDT');
 
-  res.status(201).json({
-    message: 'درخواست برداشت ثبت شد.',
-    withdrawal: w
-  });
+    writeSqlWithdrawal(w);
+    db.exec('COMMIT');
+
+    usdt.available = balance;
+    req.user.balance = balance;
+    saveUsers();
+
+    data.ledger.unshift({
+      id:id('tx_'), eventId:`withdrawal-hold:${w.id}`,
+      userId:req.user.id, type:'withdrawal_hold',
+      amount:-amount, currency:'USDT',
+      note:'مبلغ در انتظار تأیید برداشت', createdAt:now()
+    });
+    saveData();
+
+    res.status(201).json({message:'درخواست برداشت ثبت شد.', withdrawal:w});
+  } catch (e) {
+    try { db.exec('ROLLBACK'); } catch (_) {}
+    console.error('Withdrawal error:', e.message);
+    res.status(500).json({message:'ثبت برداشت انجام نشد.'});
+  }
 });
 
-app.get('/api/withdrawals', userAuth, (req, res) => {
-  res.json({
-    withdrawals: data.withdrawals.filter(
-      x => x.userId === req.user.id
-    )
-  });
+app.get('/api/withdrawals', userAuth, (req,res) => {
+  res.json({withdrawals:readSqlWithdrawals().filter(w=>w.userId===req.user.id)});
+});
+
+app.get('/api/admin/withdrawals', adminAuth, (req,res) => {
+  res.json({withdrawals:readSqlWithdrawals()});
+});
+
+app.post('/api/admin/withdrawals/:id/review', adminAuth, (req,res) => {
+  const w = readSqlWithdrawals().find(x=>x.id===req.params.id);
+  if (!w || w.status!=='pending')
+    return res.status(404).json({message:'درخواست پیدا نشد یا قبلاً بررسی شده است.'});
+
+  const action = String(req.body?.action || '');
+  if (!['approve','reject'].includes(action))
+    return res.status(400).json({message:'عملیات نامعتبر است.'});
+
+  try {
+    db.exec('BEGIN IMMEDIATE');
+    const current = readSqlWithdrawals().find(x=>x.id===req.params.id);
+    if (!current || current.status!=='pending') {
+      db.exec('ROLLBACK');
+      return res.status(409).json({message:'درخواست قبلاً بررسی شده است.'});
+    }
+
+    current.status = action==='approve'?'approved':'rejected';
+    current.reviewedAt = now();
+    current.updatedAt = now();
+
+    if (action==='reject') {
+      const u = users.find(x=>x.id===current.userId);
+      const wallet = db.prepare(
+        'SELECT available FROM wallets WHERE user_id=? AND asset=?'
+      ).get(current.userId,'USDT');
+
+      if (!wallet) throw new Error('کیف پول کاربر پیدا نشد.');
+
+      const balance = Number((Number(wallet.available)+current.amount).toFixed(8));
+      db.prepare('UPDATE wallets SET available=? WHERE user_id=? AND asset=?')
+        .run(balance,current.userId,'USDT');
+
+      if (u) {
+        if (!u.wallets) u.wallets={};
+        if (!u.wallets.USDT) u.wallets.USDT={available:0,locked:0};
+        u.wallets.USDT.available=balance;
+        u.balance=balance;
+      }
+
+      data.ledger.unshift({
+        id:id('tx_'), eventId:`withdrawal-refund:${current.id}`,
+        userId:current.userId, type:'withdrawal_refund',
+        amount:current.amount, currency:'USDT',
+        note:'بازگشت مبلغ برداشت ردشده', createdAt:now()
+      });
+    }
+
+    writeSqlWithdrawal(current);
+    db.exec('COMMIT');
+
+    if (action==='reject') {
+      saveUsers();
+      saveData();
+    }
+
+    res.json({
+      message:action==='approve'
+        ?'درخواست تأیید شد؛ پرداخت واقعی هنوز انجام نشده است.'
+        :'درخواست رد شد و مبلغ بازگشت داده شد.',
+      withdrawal:current
+    });
+  } catch(e) {
+    try { db.exec('ROLLBACK'); } catch (_) {}
+    console.error('Withdrawal review error:',e.message);
+    res.status(500).json({message:'بررسی درخواست انجام نشد.'});
+  }
 });
 
 app.post('/api/admin/logout', adminAuth, (req, res) => {
@@ -985,7 +1089,7 @@ app.post('/api/admin/gate', adminLimiter, (req, res) => {
     req.body?.password || req.body?.gatePassword || ''
   );
 
-  if (password !== ADMIN_GATE_PASSWORD) {
+  if (password.trim() !== String(ADMIN_GATE_PASSWORD).trim()) {
     return res.status(401).json({
       message: 'رمز مرحله اول اشتباه است.'
     });
@@ -1023,8 +1127,8 @@ app.post('/api/admin/login', adminLimiter, async (req, res) => {
     const password = String(req.body?.password || '');
 
     if (
-      email !== ADMIN_EMAIL ||
-      password !== ADMIN_PASSWORD
+      email !== String(ADMIN_EMAIL).trim().toLowerCase() ||
+      password.trim() !== String(ADMIN_PASSWORD).trim()
     ) {
       return res.status(401).json({
         message: 'ایمیل یا رمز مدیر اشتباه است.'
@@ -1280,66 +1384,100 @@ app.get('/api/admin/missions', adminAuth, (req, res) => {
   res.json({ missions: data.missions });
 });
 
-app.get('/api/admin/deposits', adminAuth, (req, res) => {
-  res.json({ deposits: data.deposits || [] });
-});
 
-app.get('/api/admin/withdrawals', adminAuth, (req, res) => {
-  res.json({ withdrawals: data.withdrawals });
-});
-
-app.post('/api/admin/withdrawals/:id/review', adminAuth, (req, res) => {
-  const w = data.withdrawals.find(x => x.id === req.params.id);
-
-  if (!w || w.status !== 'pending') {
-    return res.status(404).json({
-      message: 'درخواست پیدا نشد یا قبلاً بررسی شده است.'
-    });
+app.post('/api/deposits', userAuth, (req, res) => {
+  const amount = Number(req.body?.amount);
+  const method = String(req.body?.method || '').trim().slice(0, 40);
+  const network = String(req.body?.network || '').trim().toUpperCase();
+  const reference = String(req.body?.reference || '').trim().slice(0, 160);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000) {
+    return res.status(400).json({message:'مبلغ نامعتبر است.'});
   }
-
-  const action = String(req.body?.action || '');
-
-  if (!['approve', 'reject'].includes(action)) {
-    return res.status(400).json({ message: 'عملیات نامعتبر است.' });
+  if (!method || !['TRC20','ERC20','BEP20'].includes(network) || reference.length < 3) {
+    return res.status(400).json({message:'روش، شبکه یا شماره پیگیری نامعتبر است.'});
   }
-
-  w.status = action === 'approve' ? 'approved' : 'rejected';
-  w.reviewedAt = now();
-
-  if (action === 'reject') {
-    const u = users.find(x => x.id === w.userId);
-
-    if (u) {
-      if (!u.wallets || typeof u.wallets !== 'object') u.wallets = {};
-      if (!u.wallets.USDT || typeof u.wallets.USDT !== 'object') {
-        u.wallets.USDT = { available: Number(u.balance || 0), locked: 0 };
-      }
-      u.wallets.USDT.available = Number((Number(u.wallets.USDT.available || 0) + w.amount).toFixed(8));
-      u.balance = u.wallets.USDT.available;
-
-      data.ledger.unshift({
-        id: id('tx_'),
-        eventId: `withdrawal-refund:${w.id}`,
-        userId: u.id,
-        type: 'withdrawal_refund',
-        amount: w.amount,
-        currency: 'USDT',
-        note: 'بازگشت مبلغ برداشت ردشده',
-        createdAt: now()
-      });
-    }
-  }
-
-  saveUsers();
+  const duplicate = data.deposits.some(x =>
+    x.network === network &&
+    String(x.reference).toLowerCase() === reference.toLowerCase() &&
+    !['rejected','cancelled'].includes(x.status)
+  );
+  if (duplicate) return res.status(409).json({message:'این شماره پیگیری قبلاً ثبت شده است.'});
+  const deposit = {
+    id:id('dep_'), userId:req.user.id, amount:Number(amount.toFixed(8)),
+    method, network, reference, status:'pending', createdAt:now(), reviewedAt:null
+  };
+  data.deposits.unshift(deposit);
   saveData();
+  res.status(201).json({message:'درخواست واریز ثبت شد و منتظر بررسی مدیر است.',deposit});
+});
 
-  res.json({
-    message: action === 'approve'
-      ? 'درخواست تأیید شد؛ انتقال واقعی باید جداگانه انجام شود.'
-      : 'درخواست رد شد و مبلغ به موجودی داخلی برگشت.'
-  });
-});app.get('/api/admin/ledger', adminAuth, (req, res) => {
-  res.json({ ledger: data.ledger.slice(0, 500) });
+app.get('/api/deposits', userAuth, (req, res) => {
+  const manual = data.deposits.filter(x => x.userId === req.user.id);
+  const chain = db.prepare("SELECT id, user_id, tx_hash, amount_raw, decimals, network, status, detected_at FROM blockchain_deposits WHERE user_id = ? ORDER BY detected_at DESC").all(req.user.id).map(d => ({
+    id: d.id, userId: d.user_id,
+    amount: Number(d.amount_raw) / (10 ** Number(d.decimals)),
+    method: 'واریز بلاکچینی', network: d.network,
+    reference: d.tx_hash, status: d.status, source: 'blockchain',
+    createdAt: new Date(d.detected_at).toISOString()
+  }));
+  res.json({deposits: [...chain, ...manual].sort((a,b) => new Date(b.createdAt) - new Date(a.createdAt))});
+});
+
+app.post('/api/admin/deposits/:id/review', adminAuth, (req, res) => {
+  const d = data.deposits.find(x => x.id === req.params.id);
+  if (!d || d.status !== 'pending') return res.status(404).json({message:'درخواست پیدا نشد یا قبلاً بررسی شده است.'});
+  const action = String(req.body?.action || '');
+  if (!['approve','reject'].includes(action)) return res.status(400).json({message:'عملیات نامعتبر است.'});
+  if (action === 'approve') {
+    const ok = addLedger(d.userId,'deposit_manual_credit',d.amount,
+      'واریز دستی تأییدشده؛ پیگیری: '+d.reference,'deposit-manual:'+d.id);
+    if (!ok) return res.status(409).json({message:'اعتباردهی انجام نشد.'});
+    d.status = 'approved';
+  } else d.status = 'rejected';
+  d.reviewedAt = now();
+  saveData();
+  res.json({message:action === 'approve' ? 'واریز دستی تأیید شد؛ این تأیید بلاکچین نیست.' : 'درخواست رد شد.',deposit:d});
+});
+
+app.get('/api/admin/deposits', adminAuth, (req, res) => {
+  const chain = db.prepare("SELECT id, user_id, tx_hash, amount_raw, decimals, network, status, detected_at, to_address FROM blockchain_deposits ORDER BY detected_at DESC").all().map(d => ({
+    id: d.id, userId: d.user_id,
+    amount: Number(d.amount_raw) / (10 ** Number(d.decimals)),
+    method: 'واریز بلاکچینی', network: d.network,
+    reference: d.tx_hash, address: d.to_address,
+    status: d.status, source: 'blockchain',
+    createdAt: new Date(d.detected_at).toISOString()
+  }));
+  res.json({ deposits: [...chain, ...(data.deposits || [])] });
+});
+
+app.get('/api/admin/ledger', adminAuth, (req, res) => {
+  try {
+    const chain = db.prepare(`
+      SELECT id, user_id, tx_hash, amount, asset, created_at
+      FROM blockchain_ledger
+      ORDER BY created_at DESC
+      LIMIT 500
+    `).all().map(x => ({
+      id: x.id,
+      userId: x.user_id,
+      type: 'deposit',
+      amount: Number(x.amount),
+      asset: x.asset,
+      note: 'واریز تأییدشده بلاک‌چین TRON',
+      reference: x.tx_hash,
+      createdAt: new Date(Number(x.created_at)).toISOString(),
+      source: 'TRC20'
+    }));
+    const ledger = [...chain, ...data.ledger]
+      .sort((a,b) => new Date(b.createdAt || b.created_at || 0) -
+                     new Date(a.createdAt || a.created_at || 0))
+      .slice(0,500);
+    res.json({ ledger });
+  } catch (e) {
+    console.error('خطای دفتر کل:', e.message);
+    res.status(500).json({ message: 'خطا در خواندن دفتر کل.' });
+  }
 });
 
 const publicSiteSettingKeys = [
@@ -1620,6 +1758,28 @@ app.use((err, req, res, next) => {
 });
 
 console.log('REGISTERED ROUTES:', app.router.stack.filter(x => x.route).map(x => ({path:x.route.path,methods:x.route.methods})));
+let tronScanBusy = false;
+async function runTronDepositScan() {
+  if (tronScanBusy) return;
+  tronScanBusy = true;
+  try {
+    const results = await scanTronDeposits(db);
+    for (const result of results) {
+      const row = db.prepare('SELECT user_data FROM users WHERE id=?').get(result.userId);
+      if (row) {
+        const index = users.findIndex(u => String(u.id) === String(result.userId));
+        if (index !== -1) users[index] = JSON.parse(row.user_data);
+      }
+    }
+  } catch (e) {
+    console.error('خطای اتصال اسکنر:', e.message);
+  } finally {
+    tronScanBusy = false;
+  }
+}
+runTronDepositScan();
+setInterval(runTronDepositScan, 60000);
+
 app.listen(PORT, HOST, () => {
   console.log(`CRYPTO WALLET API running at http://${HOST}:${PORT}`);
   console.log('Database: SQLite (users and wallets); JSON (exchange data)');
