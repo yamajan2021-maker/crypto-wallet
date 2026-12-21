@@ -777,3 +777,69 @@ body:not(:has(.theme-light)){
   overflow-x:auto;
   flex-shrink:0;
 }
+
+/* VELTRIX LIQUID GLASS NAVIGATION */
+.dashboard:not(.admin-dashboard){
+  padding-bottom:110px!important;
+}
+
+.dashboard:not(.admin-dashboard) > .bottom-nav{
+  position:fixed!important;
+  top:auto!important;
+  bottom:calc(10px + env(safe-area-inset-bottom, 0px))!important;
+  left:50%!important;
+  transform:translateX(-50%);
+  width:calc(100% - 20px)!important;
+  max-width:740px;
+  box-sizing:border-box;
+  z-index:9999;
+  display:flex!important;
+  flex-wrap:nowrap;
+  justify-content:flex-start;
+  overflow-x:auto!important;
+  overflow-y:hidden;
+  touch-action:pan-x;
+  scroll-snap-type:x proximity;
+  scrollbar-width:none;
+  margin:0!important;
+  padding:9px!important;
+  gap:9px;
+  border-radius:35px;
+  background:rgba(18,20,25,.85)!important;
+  backdrop-filter:blur(24px);
+  -webkit-backdrop-filter:blur(24px);
+  border:1px solid rgba(255,215,100,.3);
+  box-shadow:0 8px 30px #0008;
+}
+
+.dashboard > .bottom-nav button{
+  flex:0 0 76px!important;
+  min-width:76px!important;
+  height:64px;
+  padding:6px!important;
+  border-radius:45% 45% 42% 42%!important;
+  background:linear-gradient(
+    145deg,#ffffff30,#ffffff05
+  )!important;
+  border:1px solid #ffffff30!important;
+  box-shadow:inset 0 3px 8px #ffffff25,
+             0 4px 8px #0005;
+  scroll-snap-align:start;
+}
+
+.dashboard > .bottom-nav button.active{
+  background:linear-gradient(
+    145deg,#fff2b0,#c69b30
+  )!important;
+  box-shadow:0 0 15px #d4af3766;
+  border-color:#ffe29a!important;
+}
+
+.dashboard > .bottom-nav button.active small{
+  color:#171717!important;
+}
+
+.dashboard > .bottom-nav small{
+  font-size:10px!important;
+  white-space:nowrap;
+}
