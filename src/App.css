@@ -928,3 +928,93 @@ body:not(:has(.theme-light)){
     transition:none!important;
   }
 }
+
+/* VELTRIX NATURAL WATER DESIGN */
+
+.dashboard:not(.admin-dashboard) > .bottom-nav{
+  background:rgba(25,24,20,.45)!important;
+  backdrop-filter:blur(12px);
+  border:1px solid #c6a84b33!important;
+  gap:12px!important;
+}
+
+.dashboard > .bottom-nav button{
+  border-radius:62% 38% 44% 56% / 49% 58% 42% 51%!important;
+  background:
+    radial-gradient(ellipse at 27% 23%,#ffffff99 0%,transparent 9%),
+    radial-gradient(ellipse at 72% 82%,#ffffff88 0%,transparent 12%),
+    linear-gradient(135deg,#ffffff16,transparent 45%,#ffffff12)!important;
+  backdrop-filter:blur(2px) saturate(160%);
+  border:1px solid #ffffff22!important;
+  box-shadow:
+    inset 1px 2px 3px #ffffff66,
+    inset -2px -3px 5px #ffffff22,
+    inset 3px -3px 6px #0004,
+    2px 5px 7px #0006!important;
+}
+
+.dashboard > .bottom-nav button:nth-child(even){
+  border-radius:43% 57% 62% 38% / 55% 43% 57% 45%!important;
+}
+
+.dashboard > .bottom-nav button::before{
+  top:13%;
+  left:19%;
+  width:22%;
+  height:5%;
+  background:#ffffffbb;
+  transform:rotate(-35deg);
+  filter:blur(.5px);
+}
+
+.dashboard > .bottom-nav .nav-icon{
+  font-size:0!important;
+  width:24px;
+  height:24px;
+  background:#e9cb80;
+  mask-size:contain;
+  mask-position:center;
+  mask-repeat:no-repeat;
+}
+
+.dashboard > .bottom-nav button:nth-child(1) .nav-icon{
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M3 10L12 3l9 7v11H3zM9 21v-8h6v8'/%3E%3C/svg%3E");
+}
+
+.dashboard > .bottom-nav button:nth-child(2) .nav-icon{
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Crect x='3' y='5' width='18' height='15' rx='3'/%3E%3Cpath d='M21 10h-6v5h6M16 12.5h1'/%3E%3C/svg%3E");
+}
+
+.dashboard > .bottom-nav button:nth-child(3) .nav-icon{
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M3 19V5M3 19h18M6 15l5-6 4 4 6-8M16 5h5v5'/%3E%3C/svg%3E");
+}
+
+.dashboard > .bottom-nav button:nth-child(4) .nav-icon{
+  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5'/%3E%3C/svg%3E");
+}
+
+.dashboard > .bottom-nav button:nth-child(n+5) .nav-icon{
+  font-size:23px!important;
+  background:none;
+  filter:grayscale(1) sepia(1);
+}
+
+.dashboard > .bottom-nav button.active{
+  border-color:#e9cb80!important;
+  box-shadow:
+    inset 1px 2px 4px #ffffff55,
+    inset -2px -3px 5px #ffffff22,
+    0 0 10px #d4af3744!important;
+}
+
+.dashboard > .bottom-nav button:active{
+  transform:scale(1.06,.74);
+  border-radius:45% 55% 35% 65%!important;
+}
+
+.dashboard > .bottom-nav small{
+  font-size:10px!important;
+  text-align:center!important;
+  color:#fff!important;
+  overflow-wrap:anywhere!important;
+}
