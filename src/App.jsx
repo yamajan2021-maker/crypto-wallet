@@ -592,11 +592,7 @@ function logout(){
 
   if(adminToken)return <main className="app dashboard admin-dashboard" dir={pageDirection}>
 
-    <nav className="bottom-nav" dir={["fa","ps","ar","ur"].includes(language)?"rtl":"ltr"}>
-      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
-        <button key={p} className={page===p?"active":""} onClick={()=>setPage(p)}><span className="nav-icon">{siteSettings.menuIcons?.[p]||"📌"}</span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
-      )}
-    </nav>
+
     <header className="topbar">
       <strong>پنل مدیریت VELTRIX WALLET</strong>
       <button className="logout" onClick={async()=>{
@@ -866,6 +862,11 @@ function logout(){
       touchStartY.current=null;
     }}
     style={{'--site-primary':siteSettings.primaryColor||'#c6a84b',fontFamily:siteSettings.fontFamily==='system'?'Arial,Tahoma,sans-serif':siteSettings.fontFamily,fontSize:(Number(siteSettings.fontSize)||16)+'px',background:siteSettings.theme==='light'?'#f5f5f5':undefined,color:siteSettings.theme==='light'?'#222':undefined}}>
+    <nav className="bottom-nav" dir={["fa","ps","ar","ur"].includes(language)?"rtl":"ltr"}>
+      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
+        <button key={p} className={page===p?"active":""} onClick={()=>setPage(p)}><span className="nav-icon">{siteSettings.menuIcons?.[p]||"📌"}</span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
+      )}
+    </nav>
     <header className="topbar">
       <div className="brand">
         <span className="logo">{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <span className="veltrix-crown">♛</span><b>V</b></>}</span>
