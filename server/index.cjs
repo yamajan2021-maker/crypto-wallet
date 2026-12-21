@@ -36,37 +36,56 @@ const DATA_FILE = path.join(__dirname, 'exchange-data.json');
 
 const { DatabaseSync } = require('node:sqlite');
 
-// WITHDRAWALS_SQLITE_CONNECTED
-const withdrawalDb = new DatabaseSync(path.join(__dirname, 'database', 'exchange.sqlite'));
-withdrawalDb.exec(`
-CREATE TABLE IF NOT EXISTS withdrawals (
- id TEXT PRIMARY KEY, user_id TEXT NOT NULL, amount REAL NOT NULL,
- address TEXT NOT NULL, network TEXT NOT NULL, status TEXT NOT NULL,
- txid TEXT, payload_json TEXT NOT NULL, created_at TEXT, updated_at TEXT
-);
-CREATE UNIQUE INDEX IF NOT EXISTS withdrawals_txid_unique
-ON withdrawals(txid) WHERE txid IS NOT NULL AND txid <> '';
-`);
+
+let withdrawalDb;
+
 function readSqlWithdrawals() {
- return withdrawalDb.prepare('SELECT payload_json FROM withdrawals ORDER BY created_at DESC')
- .all().map(r => JSON.parse(r.payload_json));
-}
-function writeSqlWithdrawal(w) {
- withdrawalDb.prepare(`
- INSERT INTO withdrawals(id,user_id,amount,address,network,status,txid,payload_json,created_at,updated_at)
- VALUES(?,?,?,?,?,?,?,?,?,?)
- ON CONFLICT(id) DO UPDATE SET status=excluded.status,
- txid=COALESCE(excluded.txid,withdrawals.txid),
- payload_json=excluded.payload_json,updated_at=excluded.updated_at
- `).run(w.id,w.userId,Number(w.amount),w.address,w.network,w.status||'pending',
- w.txid||null,JSON.stringify(w),w.createdAt||null,w.updatedAt||w.reviewedAt||null);
+ return withdrawalDb.prepare(
+   'SELECT payload_json FROM withdrawals ORDER BY created_at DESC'
+ ).all().map(r => JSON.parse(r.payload_json));
 }
 
+function writeSqlWithdrawal(w) {
+ withdrawalDb.prepare(`
+   INSERT INTO withdrawals(
+     id,user_id,amount,address,network,status,txid,
+     payload_json,created_at,updated_at
+   ) VALUES(?,?,?,?,?,?,?,?,?,?)
+   ON CONFLICT(id) DO UPDATE SET
+     status=excluded.status,
+     txid=COALESCE(excluded.txid,withdrawals.txid),
+     payload_json=excluded.payload_json,
+     updated_at=excluded.updated_at
+ `).run(
+   w.id,w.userId,Number(w.amount),w.address,w.network,
+   w.status||'pending',w.txid||null,JSON.stringify(w),
+   w.createdAt||null,w.updatedAt||w.reviewedAt||null
+ );
+}
 
 const DB_FILE = path.join(__dirname, 'database', 'exchange.sqlite');
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 
 const db = new DatabaseSync(DB_FILE);
+withdrawalDb = db;
+db.exec(`
+ CREATE TABLE IF NOT EXISTS withdrawals (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  amount REAL NOT NULL,
+  address TEXT NOT NULL,
+  network TEXT NOT NULL,
+  status TEXT NOT NULL,
+  txid TEXT,
+  payload_json TEXT NOT NULL,
+  created_at TEXT,
+  updated_at TEXT
+ );
+ CREATE UNIQUE INDEX IF NOT EXISTS withdrawals_txid_unique
+ ON withdrawals(txid)
+ WHERE txid IS NOT NULL AND txid <> '';
+`);
+
 const { setup: setupChainCredit } = require('./chain-credit.cjs');
 const { scan: scanTronDeposits } = require('./tron-scanner.cjs');
 setupChainCredit(db);
