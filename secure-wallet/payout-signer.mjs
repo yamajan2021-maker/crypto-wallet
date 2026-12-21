@@ -45,7 +45,7 @@ function updateWithdrawal(db, w, status, extra = {}) {
   };
   db.exec('BEGIN IMMEDIATE');
   try {
-    db.prepare(`
+    const result = db.prepare(`
       UPDATE withdrawals
       SET status=?, txid=?, payload_json=?, updated_at=?
       WHERE id=?
@@ -53,6 +53,8 @@ function updateWithdrawal(db, w, status, extra = {}) {
       updated.status, updated.txid || null,
       JSON.stringify(updated), updated.updatedAt, updated.id
     );
+    if (result.changes !== 1)
+      throw new Error('درخواست برای به‌روزرسانی پیدا نشد.');
     db.exec('COMMIT');
     return updated;
   } catch (e) {
@@ -62,10 +64,11 @@ function updateWithdrawal(db, w, status, extra = {}) {
 }
 
 async function main() {
-  if (!['--check', '--send'].includes(MODE) || !ID) {
+  if (!['--check', '--send', '--verify'].includes(MODE) || !ID) {
     console.log('استفاده:');
     console.log('node secure-wallet/payout-signer.mjs --check REQUEST_ID');
     console.log('node secure-wallet/payout-signer.mjs --send REQUEST_ID');
+    console.log('node secure-wallet/payout-signer.mjs --verify REQUEST_ID');
     process.exitCode = 1;
     return;
   }
@@ -81,6 +84,110 @@ async function main() {
     if (!row) throw new Error('درخواست برداشت پیدا نشد.');
 
     const w = JSON.parse(row.payload_json);
+
+    // بررسی فقط‌خواندنی رسید قطعی شبکه؛ بدون کلید خصوصی و بدون ارسال.
+    if (MODE === '--verify') {
+      if (!['broadcast', 'unknown'].includes(w.status) || !w.txid)
+        throw new Error('درخواست باید TXID داشته و در وضعیت broadcast یا unknown باشد.');
+
+      if (!/^[0-9a-fA-F]{64}$/.test(w.txid))
+        throw new Error('فرمت TXID معتبر نیست.');
+
+      const tron = new TronWeb({ fullHost: 'https://api.trongrid.io' });
+      console.log('در حال بررسی رسید قطعی شبکه برای:', w.txid);
+
+      let info;
+      try {
+        info = await tron.trx.getTransactionInfo(w.txid);
+      } catch (e) {
+        console.log('رسید قطعی هنوز قابل دریافت نیست؛ وضعیت تغییر نکرد.');
+        console.log('جزئیات:', e.message);
+        return;
+      }
+
+      if (!info || !Object.keys(info).length) {
+        console.log('رسید هنوز موجود نیست؛ وضعیت همچنان:', w.status);
+        return;
+      }
+
+      if (String(info.id || '').toLowerCase() !== w.txid.toLowerCase())
+        throw new Error('شناسه رسید با TXID درخواست مطابقت ندارد.');
+
+      if (info.receipt?.result !== 'SUCCESS') {
+        console.log('رسید موفق نیست یا نتیجه آن نامشخص است.');
+        console.log('نتیجه شبکه:', info.receipt?.result || info.result || 'نامشخص');
+        console.log('وضعیت دیتابیس تغییر نکرد؛ پرداخت مجدد ممنوع.');
+        return;
+      }
+
+      const cleanHex = value =>
+        String(value || '').replace(/^0x/i, '').toLowerCase();
+
+      const addressHex = value => {
+        const raw = cleanHex(value);
+        if (/^41[0-9a-f]{40}$/.test(raw)) return raw;
+        if (tron.isAddress(String(value || '')))
+          return cleanHex(tron.address.toHex(String(value)));
+        return '';
+      };
+
+      const contractHex = addressHex(CONTRACT);
+      const payoutHex = addressHex(PAYOUT);
+      const destinationHex = addressHex(w.address);
+      const required = BigInt(Math.round(Number(w.amount) * 1e6));
+      const transferTopic =
+        'ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
+
+      const matched = (info.log || []).some(log => {
+        const topics = (log.topics || []).map(cleanHex);
+        if (addressHex(log.address) !== contractHex) return false;
+        if (topics.length < 3 || topics[0] !== transferTopic) return false;
+
+        const from = topics[1].slice(-40);
+        const to = topics[2].slice(-40);
+        const expectedFrom = payoutHex.slice(-40);
+        const expectedTo = destinationHex.slice(-40);
+        const data = cleanHex(log.data);
+
+        if (!/^[0-9a-f]+$/.test(data)) return false;
+
+        try {
+          return from === expectedFrom &&
+            to === expectedTo &&
+            BigInt('0x' + data) === required;
+        } catch {
+          return false;
+        }
+      });
+
+      if (!matched) {
+        console.log('رسید موفق است، اما رویداد انتقال با مقصد/مبلغ/کیف پول این درخواست تطبیق ندارد.');
+        console.log('وضعیت دیتابیس تغییر نکرد؛ بررسی دستی لازم است.');
+        return;
+      }
+
+      const latest = db.prepare(
+        'SELECT payload_json FROM withdrawals WHERE id=?'
+      ).get(ID);
+      if (!latest) throw new Error('درخواست برداشت پیدا نشد.');
+
+      const current = JSON.parse(latest.payload_json);
+      if (current.txid !== w.txid ||
+          !['broadcast', 'unknown'].includes(current.status))
+        throw new Error('درخواست هنگام بررسی تغییر کرده؛ وضعیت دست‌نخورده ماند.');
+
+      updateWithdrawal(db, current, 'completed', {
+        completedAt: new Date().toISOString(),
+        payoutVerified: true
+      });
+
+      console.log('تأیید قطعی شبکه موفق بود.');
+      console.log('مبلغ:', w.amount, 'USDT');
+      console.log('مقصد:', w.address);
+      console.log('TXID:', w.txid);
+      console.log('وضعیت نهایی: completed');
+      return;
+    }
 
     if (w.status !== 'approved')
       throw new Error(`وضعیت درخواست approved نیست: ${w.status}`);
@@ -184,10 +291,12 @@ async function main() {
 
       const sending = { ...current, status: 'sending',
         updatedAt: new Date().toISOString() };
-      db.prepare(`
+      const locked = db.prepare(`
         UPDATE withdrawals SET status='sending', payload_json=?, updated_at=?
         WHERE id=? AND status='approved' AND (txid IS NULL OR txid='')
       `).run(JSON.stringify(sending), sending.updatedAt, ID);
+      if (locked.changes !== 1)
+        throw new Error('قفل درخواست برقرار نشد؛ ارسال متوقف شد.');
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');
