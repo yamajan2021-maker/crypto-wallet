@@ -292,8 +292,18 @@ async function requireUser(req, env) {
   return { user };
 }
 
+async function getAdminVersion(DB) {
+  const row = await DB.prepare(
+    "SELECT setting_value FROM app_settings WHERE setting_key='adminTokenVersion'"
+  ).first();
+  return String(row?.setting_value || 'initial');
+}
+
 async function requireAdmin(req, env) {
-  const payload = await authenticate(req, env, 'admin');
+  let payload = await authenticate(req, env, 'admin');
+  if (payload && payload.av !== await getAdminVersion(env.DB)) {
+    payload = null;
+  }
   return payload ? { admin: true } : {
     error: json({ message: 'ورود مدیر لازم است.' }, 401)
   };
@@ -902,7 +912,7 @@ async function handleApi(req, env) {
     }
 
     const token = await signToken(
-      { sub: 'admin', role: 'admin' },
+      { sub: 'admin', role: 'admin', av: await getAdminVersion(DB) },
       env.JWT_SECRET, 1800
     );
 
@@ -912,6 +922,11 @@ async function handleApi(req, env) {
   if (path.startsWith('/api/admin/')) {
     const auth = await requireAdmin(req, env);
     if (auth.error) return auth.error;
+
+    if (method === 'POST' && path === '/api/admin/logout') {
+      await saveSetting(DB, 'adminTokenVersion', crypto.randomUUID());
+      return json({ message: 'خروج مدیر موفق بود.' });
+    }
 
     if (method === 'GET' && path === '/api/admin/users') {
       const users = await getAllUsers(DB);
