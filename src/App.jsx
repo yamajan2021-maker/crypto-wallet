@@ -591,6 +591,7 @@ function logout(){
   }
 
   if(adminToken)return <main className="app dashboard admin-dashboard" dir={pageDirection}>
+
     <nav className="bottom-nav" dir={["fa","ps","ar","ur"].includes(language)?"rtl":"ltr"}>
       {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
         <button key={p} className={page===p?"active":""} onClick={()=>setPage(p)}><span className="nav-icon">{siteSettings.menuIcons?.[p]||"📌"}</span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
