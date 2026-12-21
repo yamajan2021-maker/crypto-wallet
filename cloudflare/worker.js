@@ -1,3 +1,4 @@
+import { randomInt, createHmac } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 
 const ISSUER = 'crypto-wallet-api';
@@ -13,6 +14,33 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
   headers: { ...CORS, 'Content-Type': 'application/json' }
 });
+
+
+function emailCodeHash(env, purpose, email, code) {
+  return createHmac('sha256', env.JWT_SECRET)
+    .update(JSON.stringify([purpose,email,code]))
+    .digest('hex');
+}
+
+async function sendBrevoCode(env,email,code,reset=false) {
+  const r = await fetch('https://api.brevo.com/v3/smtp/email',{
+    method:'POST',
+    headers:{
+      'api-key':env.BREVO_API_KEY,
+      'Content-Type':'application/json'
+    },
+    body:JSON.stringify({
+      sender:{
+        name:'VELTRIX WALLET',
+        email:'support@veltrixwallet.net'
+      },
+      to:[{email}],
+      subject:reset?'کد بازیابی رمز VELTRIX':'کد تأیید VELTRIX',
+      textContent:'کد شما: '+code+'\nاعتبار: ۱۰ دقیقه'
+    })
+  });
+  if(!r.ok) throw new Error('Email delivery failed');
+}
 
 function parseJSON(value, fallback = {}) {
   try { return JSON.parse(value || '{}'); }
@@ -379,22 +407,153 @@ async function handleApi(req, env) {
       createdAt: now()
     };
 
+
+    if(new TextEncoder().encode(password).length>72)
+      return json({message:'رمز بیش از حد طولانی است.'},400);
+
+    const code=String(randomInt(100000,1000000));
+    const t=Date.now();
+    const hash=emailCodeHash(env,'register',email,code);
+    const saved=await DB.prepare(`
+      INSERT INTO pending_registrations
+      (email,payload_json,code_hash,expires_at,attempts,created_at)
+      VALUES (?,?,?,?,0,?)
+      ON CONFLICT(email) DO UPDATE SET
+      payload_json=excluded.payload_json,
+      code_hash=excluded.code_hash,
+      expires_at=excluded.expires_at,
+      attempts=0,created_at=excluded.created_at
+      WHERE pending_registrations.created_at<=?
+    `).bind(email,JSON.stringify(user),hash,t+600000,t,t-60000).run();
+
+    if(!saved.meta.changes)
+      return json({message:'یک دقیقه منتظر بمانید.'},429);
+
     try {
-      await DB.prepare(
-        `INSERT INTO users
-        (id,name,email,password_hash,kyc_status,balance,referral_code,referred_by,profile_photo,mission_starts,created_at,extra_json)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-      ).bind(
-        user.id, user.name, user.email, user.passwordHash,
-        user.kycStatus, 0, user.referralCode, user.referredBy,
-        '', '{}', user.createdAt, JSON.stringify({ status: 'active', sessionVersion: 0 })
-      ).run();
+      await sendBrevoCode(env,email,code);
     } catch {
-      return json({ message: 'ثبت‌نام انجام نشد؛ احتمالاً ایمیل قبلاً ثبت شده است.' }, 409);
+      return json({message:'ارسال ایمیل ناموفق بود.'},503);
+    }
+    return json({message:'کد تأیید ارسال شد.'});
+  }
+
+  if(method==='POST' && path==='/api/register/verify'){
+    const b=await readBody(req);
+    const email=String(b?.email||'').trim().toLowerCase();
+    const code=String(b?.code||'').trim();
+    if(!/^\d{6}$/.test(code))
+      return json({message:'کد شش رقمی وارد کنید.'},400);
+
+    const hash=emailCodeHash(env,'register',email,code);
+    const row=await DB.prepare(`
+      SELECT * FROM pending_registrations
+      WHERE email=? AND expires_at>? AND attempts<5
+    `).bind(email,Date.now()).first();
+
+    if(!row || row.code_hash!==hash){
+      if(row) await DB.prepare(`
+        UPDATE pending_registrations SET attempts=attempts+1
+        WHERE email=? AND code_hash=? AND attempts<5
+      `).bind(email,row.code_hash).run();
+      return json({message:'کد نامعتبر یا منقضی شده است.'},400);
     }
 
-    const token = await signToken({ sub: user.id, role: 'user', sv: Number(user.sessionVersion || 0) }, env.JWT_SECRET, 604800);
-    return json({ message: 'ثبت‌نام موفق بود.', token, user: publicUser(user) }, 201);
+    const u=JSON.parse(row.payload_json);
+    try{
+      const result=await DB.batch([
+        DB.prepare(`INSERT INTO users
+        (id,name,email,password_hash,kyc_status,balance,
+        referral_code,referred_by,profile_photo,mission_starts,
+        created_at,extra_json)
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?
+        WHERE EXISTS (
+          SELECT 1 FROM pending_registrations
+          WHERE email=? AND code_hash=? AND expires_at>? AND attempts<5
+        )`).bind(u.id,u.name,email,u.passwordHash,'not_verified',0,
+          u.referralCode,u.referredBy,'','{}',u.createdAt,
+          JSON.stringify({status:'active',sessionVersion:0}),
+          email,hash,Date.now()),
+        DB.prepare(`DELETE FROM pending_registrations
+          WHERE email=? AND code_hash=? AND EXISTS
+          (SELECT 1 FROM users WHERE id=?)`).bind(email,hash,u.id)
+      ]);
+      if(result[0].meta.changes!==1)
+        return json({message:'کد دیگر معتبر نیست.'},400);
+    }catch{
+      return json({message:'ثبت‌نام انجام نشد.'},409);
+    }
+    const token=await signToken(
+      {sub:u.id,role:'user',sv:0},env.JWT_SECRET,604800);
+    return json({message:'ثبت‌نام موفق بود.',token,user:publicUser(u)},201);
+  }
+
+  if(method==='POST' && path==='/api/password/forgot'){
+    const b=await readBody(req);
+    const email=String(b?.email||'').trim().toLowerCase();
+    const response={message:'اگر ایمیل ثبت شده باشد، کد ارسال می‌شود.'};
+    const u=await findEmail(DB,email);
+    if(!u) return json(response);
+
+    const code=String(randomInt(100000,1000000));
+    const t=Date.now();
+    const hash=emailCodeHash(env,'reset',email,code);
+    const saved=await DB.prepare(`
+      INSERT INTO password_reset_codes
+      (email,code_hash,expires_at,attempts,created_at)
+      VALUES (?,?,?,0,?)
+      ON CONFLICT(email) DO UPDATE SET
+      code_hash=excluded.code_hash,
+      expires_at=excluded.expires_at,
+      attempts=0,created_at=excluded.created_at
+      WHERE password_reset_codes.created_at<=?
+    `).bind(email,hash,t+600000,t,t-60000).run();
+
+    if(saved.meta.changes){
+      try{await sendBrevoCode(env,email,code,true);}
+      catch{console.error('Reset email failed');}
+    }
+    return json(response);
+  }
+
+  if(method==='POST' && path==='/api/password/reset'){
+    const b=await readBody(req);
+    const email=String(b?.email||'').trim().toLowerCase();
+    const code=String(b?.code||'').trim();
+    const password=String(b?.newPassword||'');
+    if(!/^\d{6}$/.test(code)||password.length<8||
+       new TextEncoder().encode(password).length>72)
+      return json({message:'اطلاعات نامعتبر است.'},400);
+
+    const hash=emailCodeHash(env,'reset',email,code);
+    const row=await DB.prepare(`
+      SELECT * FROM password_reset_codes
+      WHERE email=? AND expires_at>? AND attempts<5
+    `).bind(email,Date.now()).first();
+
+    if(!row || row.code_hash!==hash){
+      if(row) await DB.prepare(`
+        UPDATE password_reset_codes SET attempts=attempts+1
+        WHERE email=? AND code_hash=? AND attempts<5
+      `).bind(email,row.code_hash).run();
+      return json({message:'کد نامعتبر یا منقضی شده است.'},400);
+    }
+
+    const passwordHash=await bcrypt.hash(password,12);
+    const result=await DB.batch([
+      DB.prepare(`UPDATE users SET password_hash=?,
+        extra_json=json_set(COALESCE(extra_json,'{}'),
+        '$.sessionVersion',
+        COALESCE(json_extract(extra_json,'$.sessionVersion'),0)+1)
+        WHERE email=? AND EXISTS(
+          SELECT 1 FROM password_reset_codes
+          WHERE email=? AND code_hash=? AND expires_at>? AND attempts<5
+        )`).bind(passwordHash,email,email,hash,Date.now()),
+      DB.prepare(`DELETE FROM password_reset_codes
+        WHERE email=? AND code_hash=?`).bind(email,hash)
+    ]);
+    if(result[0].meta.changes!==1)
+      return json({message:'درخواست معتبر نیست.'},400);
+    return json({message:'رمز عبور تغییر کرد.'});
   }
 
   if (method === 'POST' && path === '/api/login') {
@@ -1171,7 +1330,25 @@ export default {
 
     try {
       if (url.pathname.startsWith('/api/')) {
-        return await handleApi(req, env);
+        const protectedPaths = [
+  '/api/register',
+  '/api/register/verify',
+  '/api/login',
+  '/api/password/forgot',
+  '/api/password/reset',
+  '/api/admin/gate',
+  '/api/admin/login'
+];
+
+if (req.method === 'POST' &&
+    protectedPaths.includes(url.pathname)) {
+  const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
+  const result = await env.AUTH_LIMITER.limit({key: ip});
+  if (!result.success) {
+    return json({message:'درخواست بیش از حد؛ کمی صبر کنید.'},429);
+  }
+}
+return await handleApi(req, env);
       }
 
       return await env.ASSETS.fetch(req);
