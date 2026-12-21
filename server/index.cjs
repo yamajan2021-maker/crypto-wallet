@@ -20,7 +20,7 @@ const mailer = nodemailer.createTransport({
   }
 });
 
-const passwordResetCodes = new Map();
+// کدهای بازیابی رمز در SQLite ذخیره می‌شوند.
 let adminTokenVersion = crypto.randomInt(1, 2147483647);
 
 
@@ -94,7 +94,15 @@ db.exec(`
     expires_at INTEGER NOT NULL,
     attempts INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
-  )
+  );
+
+  CREATE TABLE IF NOT EXISTS password_reset_codes (
+    email TEXT PRIMARY KEY,
+    code_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
 `);
 
 
@@ -402,7 +410,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
     const password = String(req.body?.password || '');
     const referralCode = String(req.body?.referralCode || '').trim().toUpperCase();
 
-    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8) {
+    if (name.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
       return res.status(400).json({ message: 'نام، ایمیل معتبر و رمز حداقل ۸ حرفی وارد کنید.' });
     }
 
@@ -473,8 +481,12 @@ app.post('/api/register/verify', authLimiter, async (req, res) => {
       return res.status(429).json({ message: 'تعداد تلاش‌ها تمام شد. دوباره ثبت‌نام کنید.' });
     }
 
-    const submittedHash = crypto.createHash('sha256').update(code).digest('hex');
-    if (submittedHash !== record.code_hash) {
+    const submittedHash = crypto.createHash('sha256').update(code).digest();
+    const storedHash = Buffer.from(record.code_hash, 'hex');
+    const validCode = storedHash.length === submittedHash.length &&
+      crypto.timingSafeEqual(storedHash, submittedHash);
+
+    if (!validCode) {
       const attempts = record.attempts + 1;
       db.prepare('UPDATE pending_registrations SET attempts = ? WHERE email = ?').run(attempts, email);
       if (attempts >= 5) {
@@ -510,9 +522,45 @@ app.post('/api/register/verify', authLimiter, async (req, res) => {
       createdAt: now()
     };
 
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const currentPending = db.prepare(
+        'SELECT email FROM pending_registrations WHERE email = ?'
+      ).get(email);
+
+      if (!currentPending) {
+        throw new Error('درخواست ثبت‌نام قبلاً مصرف شده است.');
+      }
+
+      const inserted = db.prepare(
+        'INSERT INTO users (id, user_data) VALUES (?, ?)'
+      ).run(String(u.id), JSON.stringify(u));
+
+      if (Number(inserted.changes) !== 1) {
+        throw new Error('ثبت کاربر در SQLite انجام نشد.');
+      }
+
+      const deleted = db.prepare(
+        'DELETE FROM pending_registrations WHERE email = ?'
+      ).run(email);
+
+      if (Number(deleted.changes) !== 1) {
+        throw new Error('درخواست ثبت‌نام حذف نشد.');
+      }
+
+      db.exec('COMMIT');
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch (_) {}
+      throw error;
+    }
+
     users.push(u);
-    saveUsers();
-    db.prepare('DELETE FROM pending_registrations WHERE email = ?').run(email);
+
+    try {
+      writeJson(USERS_FILE, users);
+    } catch (error) {
+      console.error('هشدار: نسخه JSON ثبت‌نام به‌روزرسانی نشد؛ SQLite ذخیره شده است:', error.message);
+    }
 
     const token = makeToken({ sub: u.id, role: 'user', ver: Number(u.tokenVersion || 0) }, '7d');
     res.status(201).json({
@@ -529,36 +577,49 @@ app.post('/api/register/verify', authLimiter, async (req, res) => {
 app.post('/api/password/forgot', authLimiter, async (req, res) => {
   try {
     const email = String(req.body?.email || '').trim().toLowerCase();
+
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return res.status(400).json({ message: 'ایمیل معتبر وارد کنید.' });
     }
 
     const u = users.find(x => String(x.email).toLowerCase() === email);
+
     if (u) {
       const code = String(crypto.randomInt(100000, 1000000));
       const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+      const createdAt = Date.now();
 
-      passwordResetCodes.set(email, {
-        codeHash,
-        expiresAt: Date.now() + 10 * 60 * 1000,
-        attempts: 0
-      });
+      db.prepare(`
+        INSERT INTO password_reset_codes
+          (email, code_hash, expires_at, attempts, created_at)
+        VALUES (?, ?, ?, 0, ?)
+        ON CONFLICT(email) DO UPDATE SET
+          code_hash = excluded.code_hash,
+          expires_at = excluded.expires_at,
+          attempts = 0,
+          created_at = excluded.created_at
+      `).run(email, codeHash, createdAt + 10 * 60 * 1000, createdAt);
 
       try {
         await mailer.sendMail({
           from: process.env.GMAIL_USER,
           to: email,
-          subject: 'کد بازیابی رمز عبور CRYPTO WALLET',
-          text: 'کد بازیابی شما: ' + code + '\nاین کد تا ۱۰ دقیقه اعتبار دارد. اگر شما درخواست نداده‌اید، این پیام را نادیده بگیرید.'
+          subject: 'کد بازیابی رمز عبور VELTRIX WALLET',
+          text: 'کد بازیابی شما: ' + code +
+            '\nاین کد تا ۱۰ دقیقه اعتبار دارد. اگر شما درخواست نداده‌اید، این پیام را نادیده بگیرید.'
         });
       } catch (mailError) {
-        passwordResetCodes.delete(email);
+        db.prepare('DELETE FROM password_reset_codes WHERE email = ?').run(email);
         console.error('Password reset email failed:', mailError.message);
-        return res.status(503).json({ message: 'ارسال ایمیل انجام نشد. تنظیمات Gmail را بررسی کنید.' });
+        return res.status(503).json({
+          message: 'ارسال ایمیل انجام نشد. تنظیمات Gmail را بررسی کنید.'
+        });
       }
     }
 
-    res.json({ message: 'اگر این ایمیل در سیستم ثبت شده باشد، کد بازیابی ارسال می‌شود.' });
+    res.json({
+      message: 'اگر این ایمیل در سیستم ثبت شده باشد، کد بازیابی ارسال می‌شود.'
+    });
   } catch (e) {
     console.error('Forgot password error:', e.message);
     res.status(500).json({ message: 'خطای سرور.' });
@@ -571,36 +632,105 @@ app.post('/api/password/reset', authLimiter, async (req, res) => {
     const code = String(req.body?.code || '').trim();
     const newPassword = String(req.body?.newPassword || '');
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
-        !/^\d{6}$/.test(code) || newPassword.length < 8) {
-      return res.status(400).json({ message: 'ایمیل، کد شش‌رقمی و رمز حداقل ۸ حرفی وارد کنید.' });
+    if (
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      !/^\d{6}$/.test(code) ||
+      newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72
+    ) {
+      return res.status(400).json({
+        message: 'ایمیل، کد شش‌رقمی و رمز حداقل ۸ کاراکتری با حداکثر ۷۲ بایت وارد کنید.'
+      });
     }
 
-    const record = passwordResetCodes.get(email);
-    if (!record || Date.now() > record.expiresAt) {
-      passwordResetCodes.delete(email);
-      return res.status(400).json({ message: 'کد نامعتبر یا منقضی شده است. دوباره درخواست کد کنید.' });
+    const record = db.prepare(
+      'SELECT * FROM password_reset_codes WHERE email = ?'
+    ).get(email);
+
+    if (!record || Date.now() > Number(record.expires_at)) {
+      db.prepare('DELETE FROM password_reset_codes WHERE email = ?').run(email);
+      return res.status(400).json({
+        message: 'کد نامعتبر یا منقضی شده است. دوباره درخواست کد کنید.'
+      });
     }
 
-    record.attempts += 1;
-    const submittedHash = crypto.createHash('sha256').update(code).digest('hex');
+    if (Number(record.attempts) >= 5) {
+      db.prepare('DELETE FROM password_reset_codes WHERE email = ?').run(email);
+      return res.status(429).json({
+        message: 'تعداد تلاش‌ها تمام شد. دوباره درخواست کد کنید.'
+      });
+    }
 
-    if (record.attempts > 5 || submittedHash !== record.codeHash) {
-      if (record.attempts >= 5) passwordResetCodes.delete(email);
-      return res.status(400).json({ message: 'کد تأیید اشتباه است یا اعتبار آن پایان یافته است.' });
+    const submittedHash = crypto.createHash('sha256').update(code).digest();
+    const storedHash = Buffer.from(record.code_hash, 'hex');
+    const validCode = storedHash.length === submittedHash.length &&
+      crypto.timingSafeEqual(storedHash, submittedHash);
+
+    if (!validCode) {
+      const attempts = Number(record.attempts) + 1;
+
+      if (attempts >= 5) {
+        db.prepare('DELETE FROM password_reset_codes WHERE email = ?').run(email);
+      } else {
+        db.prepare(
+          'UPDATE password_reset_codes SET attempts = ? WHERE email = ?'
+        ).run(attempts, email);
+      }
+
+      return res.status(400).json({
+        message: 'کد تأیید اشتباه است.'
+      });
     }
 
     const u = users.find(x => String(x.email).toLowerCase() === email);
+
     if (!u) {
-      passwordResetCodes.delete(email);
-      return res.status(400).json({ message: 'درخواست بازیابی معتبر نیست.' });
+      db.prepare('DELETE FROM password_reset_codes WHERE email = ?').run(email);
+      return res.status(400).json({
+        message: 'درخواست بازیابی معتبر نیست.'
+      });
     }
 
-    u.passwordHash = await bcrypt.hash(newPassword, 12);
-    saveUsers();
-    passwordResetCodes.delete(email);
+    const updatedUser = {
+      ...u,
+      passwordHash: await bcrypt.hash(newPassword, 12),
+      tokenVersion: Number(u.tokenVersion || 0) + 1
+    };
 
-    res.json({ message: 'رمز عبور با موفقیت تغییر کرد. اکنون وارد حساب شوید.' });
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const saved = db.prepare(
+        'UPDATE users SET user_data = ? WHERE id = ?'
+      ).run(JSON.stringify(updatedUser), String(u.id));
+
+      if (Number(saved.changes) !== 1) {
+        throw new Error('ذخیره کاربر در SQLite انجام نشد.');
+      }
+
+      const consumed = db.prepare(
+        'DELETE FROM password_reset_codes WHERE email = ?'
+      ).run(email);
+
+      if (Number(consumed.changes) !== 1) {
+        throw new Error('کد بازیابی قبلاً مصرف شده یا معتبر نیست.');
+      }
+
+      db.exec('COMMIT');
+    } catch (error) {
+      try { db.exec('ROLLBACK'); } catch (_) {}
+      throw error;
+    }
+
+    Object.assign(u, updatedUser);
+
+    try {
+      writeJson(USERS_FILE, users);
+    } catch (error) {
+      console.error('هشدار: نسخه JSON به‌روزرسانی نشد؛ SQLite ذخیره شده است:', error.message);
+    }
+
+    res.json({
+      message: 'رمز عبور تغییر کرد. نشست‌های قبلی باطل شدند؛ اکنون دوباره وارد شوید.'
+    });
   } catch (e) {
     console.error('Password reset error:', e.message);
     res.status(500).json({ message: 'خطای سرور.' });
@@ -643,8 +773,8 @@ app.post('/api/password/change', userAuth, authLimiter, async (req, res) => {
     const currentPassword = String(req.body?.currentPassword || '');
     const newPassword = String(req.body?.newPassword || '');
 
-    if (newPassword.length < 8 || newPassword.length > 128) {
-      return res.status(400).json({ message: 'رمز جدید باید حداقل ۸ و حداکثر ۱۲۸ حرف باشد.' });
+    if (newPassword.length < 8 || Buffer.byteLength(newPassword, 'utf8') > 72) {
+      return res.status(400).json({ message: 'رمز جدید باید حداقل ۸ کاراکتر و حداکثر ۷۲ بایت باشد.' });
     }
 
     if (!await bcrypt.compare(currentPassword, req.user.passwordHash || '')) {
@@ -1784,4 +1914,3 @@ app.listen(PORT, HOST, () => {
   console.log(`CRYPTO WALLET API running at http://${HOST}:${PORT}`);
   console.log('Database: SQLite (users and wallets); JSON (exchange data)');
 });
-0
