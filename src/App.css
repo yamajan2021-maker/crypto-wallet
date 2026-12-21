@@ -765,3 +765,15 @@ body:not(:has(.theme-light)){
   color:#d4a82b;
   font-weight:700;
 }
+
+.dashboard > .bottom-nav{
+  position:relative!important;
+  top:auto!important;
+  bottom:auto!important;
+  display:flex!important;
+  width:100%;
+  min-height:58px;
+  margin:0 0 12px!important;
+  overflow-x:auto;
+  flex-shrink:0;
+}
