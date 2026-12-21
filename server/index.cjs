@@ -12,7 +12,20 @@ const path = require('path');
 const crypto = require('crypto');
 const nodemailer = require('nodemailer');
 
-const mailer = nodemailer.createTransport({
+const useBrevo = process.env.MAIL_PROVIDER === 'brevo';
+const mailFrom = useBrevo
+  ? `"VELTRIX WALLET" <${process.env.BREVO_FROM}>`
+  : process.env.GMAIL_USER;
+
+const mailer = nodemailer.createTransport(useBrevo ? {
+  host: process.env.BREVO_SMTP_HOST,
+  port: Number(process.env.BREVO_SMTP_PORT || 465),
+  secure: true,
+  auth: {
+    user: process.env.BREVO_SMTP_USER,
+    pass: process.env.BREVO_SMTP_KEY
+  }
+} : {
   service: 'gmail',
   auth: {
     user: process.env.GMAIL_USER,
@@ -462,7 +475,7 @@ app.post('/api/register', authLimiter, async (req, res) => {
 
     try {
       await mailer.sendMail({
-        from: process.env.GMAIL_USER,
+        from: mailFrom,
         to: email,
         subject: 'کد تأیید ثبت‌نام CRYPTO WALLET',
         text: 'کد تأیید ثبت‌نام شما: ' + code + '\nاین کد تا ۱۰ دقیقه اعتبار دارد. اگر شما درخواست نداده‌اید، این پیام را نادیده بگیرید.'
@@ -621,7 +634,7 @@ app.post('/api/password/forgot', authLimiter, async (req, res) => {
 
       try {
         await mailer.sendMail({
-          from: process.env.GMAIL_USER,
+          from: mailFrom,
           to: email,
           subject: 'کد بازیابی رمز عبور VELTRIX WALLET',
           text: 'کد بازیابی شما: ' + code +
