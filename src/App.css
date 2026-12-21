@@ -863,3 +863,26 @@ body:not(:has(.theme-light)){
 .dashboard > .bottom-nav button::after{
   content:none!important;
 }
+
+/* VELTRIX PROFESSIONAL SVG ICONS */
+.dashboard > .bottom-nav .nav-icon{
+  display:flex!important;
+  align-items:center;
+  justify-content:center;
+  width:23px!important;
+  height:23px!important;
+  flex-shrink:0;
+  background:none!important;
+  color:#bfc5ce!important;
+  filter:none!important;
+}
+
+.dashboard > .bottom-nav .nav-icon svg{
+  width:23px;
+  height:23px;
+  display:block;
+}
+
+.dashboard > .bottom-nav button.active .nav-icon{
+  color:#f5c518!important;
+}
