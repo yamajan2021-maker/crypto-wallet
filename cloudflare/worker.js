@@ -39,7 +39,11 @@ async function sendBrevoCode(env,email,code,reset=false) {
       textContent:'کد شما: '+code+'\nاعتبار: ۱۰ دقیقه'
     })
   });
-  if(!r.ok) throw new Error('Email delivery failed');
+  if(!r.ok) {
+    const error = await r.json().catch(() => ({}));
+    console.error('Brevo HTTP:', r.status, 'Code:', error.code || 'unknown');
+    throw new Error('Email delivery failed');
+  }
 }
 
 function parseJSON(value, fallback = {}) {
