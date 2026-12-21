@@ -886,3 +886,103 @@ body:not(:has(.theme-light)){
 .dashboard > .bottom-nav button.active .nav-icon{
   color:#f5c518!important;
 }
+
+/* VELTRIX PREMIUM SETTINGS */
+.vs-settings{
+  padding:14px!important;
+}
+
+.vs-settings h2{
+  font-size:20px!important;
+  margin:8px 0 20px!important;
+}
+
+.vs-group{
+  margin:8px 0;
+  border:1px solid #c6a84b33;
+  border-radius:14px;
+  background:#ffffff04;
+  overflow:hidden;
+}
+
+.vs-group summary{
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:17px 12px;
+  cursor:pointer;
+  list-style:none;
+  font-size:14px;
+  font-weight:600;
+}
+
+.vs-group summary::-webkit-details-marker{
+  display:none;
+}
+
+.vs-group summary svg{
+  width:24px;
+  height:24px;
+  flex-shrink:0;
+  color:#d4b66a;
+}
+
+.vs-arrow{
+  margin-inline-start:auto;
+  font-size:24px;
+  color:#c6a84b;
+}
+
+.vs-group[open] summary{
+  background:#c6a84b12;
+  border-bottom:1px solid #c6a84b22;
+}
+
+.vs-group[open] .vs-arrow{
+  transform:rotate(90deg);
+}
+
+.vs-content{
+  padding:14px;
+  font-size:13px;
+}
+
+.vs-item,.vs-pending{
+  padding:12px 0;
+  margin:0!important;
+  border-bottom:1px solid #8883;
+  overflow-wrap:anywhere;
+}
+
+.vs-pending{
+  opacity:.7;
+  font-size:12px;
+}
+
+.vs-action{
+  display:block;
+  width:100%;
+  box-sizing:border-box;
+  padding:13px!important;
+  margin:6px 0!important;
+  border:1px solid #c6a84b44!important;
+  border-radius:10px!important;
+  background:#c6a84b12!important;
+  color:inherit!important;
+  text-decoration:none;
+  text-align:start;
+}
+
+.vs-content .password-change-form{
+  margin:0!important;
+}
+
+.vs-logout{
+  width:100%;
+  margin-top:18px!important;
+  padding:14px!important;
+  border:1px solid #ef444455!important;
+  border-radius:12px!important;
+  background:#ef444412!important;
+  color:#ef4444!important;
+}
