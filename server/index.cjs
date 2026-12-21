@@ -1076,7 +1076,26 @@ app.post('/api/missions/:id/complete', userAuth, (req, res) => {
     balance: req.user.balance
   });
 });
+
+function isValidTronAddress(address) {
+  const tron = require('tronweb');
+  const TronWebClass = tron.TronWeb || tron.default || tron;
+  if (typeof TronWebClass.isAddress === 'function') {
+    return Boolean(TronWebClass.isAddress(address));
+  }
+  const instance = new TronWebClass({ fullHost: 'https://api.trongrid.io' });
+  if (typeof instance.isAddress === 'function') {
+    return Boolean(instance.isAddress(address));
+  }
+  throw new Error('TronWeb address validator unavailable');
+}
+
 app.post('/api/withdrawals', userAuth, requireVerified, (req, res) => {
+  const withdrawalAddress = String(req.body?.address || '').trim();
+  if (!isValidTronAddress(withdrawalAddress)) {
+    return res.status(400).json({ error: 'آدرس TRON معتبر نیست.' });
+  }
+
   const amount = Number(req.body?.amount);
   const address = String(req.body?.address || '').trim();
   const network = String(req.body?.network || '').trim().toUpperCase();
