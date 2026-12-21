@@ -778,361 +778,88 @@ body:not(:has(.theme-light)){
   flex-shrink:0;
 }
 
-/* VELTRIX PREMIUM LIQUID WATER */
+/* VELTRIX CLASSIC PREMIUM NAVIGATION */
 
 .dashboard:not(.admin-dashboard){
-  padding-bottom:120px!important;
+  padding-bottom:90px!important;
 }
 
 .dashboard:not(.admin-dashboard) > .bottom-nav{
   position:fixed!important;
   top:auto!important;
-  bottom:calc(8px + env(safe-area-inset-bottom,0px))!important;
+  bottom:0!important;
   left:50%!important;
   transform:translateX(-50%);
-  width:calc(100% - 16px)!important;
-  max-width:740px;
+  width:100%!important;
+  max-width:760px;
   box-sizing:border-box;
   z-index:9999;
   display:flex!important;
-  flex-wrap:nowrap;
-  justify-content:flex-start;
+  flex-wrap:nowrap!important;
+  justify-content:flex-start!important;
   overflow-x:auto!important;
-  overflow-y:hidden;
+  overflow-y:hidden!important;
   touch-action:pan-x;
   scrollbar-width:none;
   scroll-snap-type:x proximity;
-  gap:12px!important;
-  padding:14px 10px!important;
+  gap:6px!important;
   margin:0!important;
-  border-radius:30px!important;
-  background:rgba(10,10,10,.88)!important;
-  border:1px solid #c6a84b44!important;
-  backdrop-filter:blur(18px);
-  box-shadow:0 8px 30px #0009;
+  padding:10px 8px calc(10px + env(safe-area-inset-bottom,0px))!important;
+  background:#17191c!important;
+  border:0!important;
+  border-top:1px solid #ffffff18!important;
+  border-radius:0!important;
+  box-shadow:0 -4px 20px #0005;
 }
 
 .dashboard > .bottom-nav button{
-  position:relative;
-  isolation:isolate;
   display:flex!important;
-  flex-direction:column!important;
+  flex-direction:row!important;
   align-items:center!important;
   justify-content:center!important;
-  flex:0 0 78px!important;
-  width:78px!important;
-  min-width:78px!important;
-  height:78px!important;
-  box-sizing:border-box;
-  padding:8px!important;
-  gap:5px!important;
-  border-radius:53% 47% 49% 51% / 47% 52% 48% 53%!important;
-  border:1px solid #ffffff50!important;
-  background:
-    radial-gradient(ellipse at 32% 20%,#ffffffcc 0%,#ffffff55 5%,transparent 16%),
-    radial-gradient(ellipse at 73% 86%,#ffffff66 0%,transparent 18%),
-    linear-gradient(155deg,#ffffff12,transparent 50%,#ffffff0a)!important;
-  box-shadow:
-    inset 2px 3px 5px #ffffff55,
-    inset -2px -3px 5px #ffffff30,
-    inset 0 -8px 12px #0008,
-    0 6px 12px #0009!important;
-  overflow:hidden!important;
+  flex:0 0 auto!important;
+  min-width:95px!important;
+  width:auto!important;
+  height:48px!important;
+  padding:10px 14px!important;
+  gap:9px!important;
+  background:transparent!important;
+  border:0!important;
+  border-inline-end:3px solid transparent!important;
+  border-radius:12px!important;
+  box-shadow:none!important;
   scroll-snap-align:start;
-  transition:transform .25s,border-radius .25s;
-}
-
-.dashboard > .bottom-nav button::before{
-  content:"";
-  position:absolute;
-  top:9%;
-  left:20%;
-  width:34%;
-  height:8%;
-  border-radius:50%;
-  background:#ffffffdd;
-  transform:rotate(-25deg);
-  filter:blur(.7px);
-  pointer-events:none;
-}
-
-.dashboard > .bottom-nav button::after{
-  content:"";
-  position:absolute;
-  inset:12%;
-  border:1px solid #ffffffbb;
-  border-radius:50%;
-  opacity:0;
-  pointer-events:none;
+  transition:background .2s, color .2s;
 }
 
 .dashboard > .bottom-nav .nav-icon{
-  font-size:24px!important;
+  font-size:22px!important;
   line-height:1!important;
-  z-index:2;
 }
 
 .dashboard > .bottom-nav small{
-  display:block!important;
-  width:100%!important;
-  max-width:100%!important;
-  font-size:10px!important;
-  line-height:1.1!important;
-  text-align:center!important;
-  white-space:normal!important;
-  overflow-wrap:anywhere!important;
-  color:#fff!important;
-  z-index:2;
+  font-size:12px!important;
+  font-weight:500!important;
+  color:#bfc0c4!important;
+  white-space:nowrap!important;
 }
 
 .dashboard > .bottom-nav button.active{
-  border-color:#e8c66b!important;
-  box-shadow:
-    inset 2px 3px 5px #ffffff66,
-    inset 0 -5px 10px #d4af3722,
-    0 0 12px #d4af3755!important;
+  background:#d4af371c!important;
+  border-inline-end:3px solid #f5c518!important;
+  box-shadow:none!important;
 }
 
 .dashboard > .bottom-nav button.active small{
-  color:#ffe5a0!important;
-}
-
-.dashboard > .bottom-nav button:active{
-  transform:scale(.88,.72);
-  border-radius:50% 50% 42% 42%!important;
-}
-
-.dashboard > .bottom-nav button:active::after{
-  animation:veltrixRipple .55s ease-out;
-}
-
-.dashboard > .bottom-nav button:focus{
-  animation:veltrixLiquid .6s ease-out;
-}
-
-@keyframes veltrixRipple{
-  0%{opacity:1;transform:scale(.2)}
-  100%{opacity:0;transform:scale(1.5)}
-}
-
-@keyframes veltrixLiquid{
-  0%{transform:scale(.88,.75)}
-  35%{transform:scale(.94,1.08)}
-  65%{transform:scale(1.04,.96)}
-  100%{transform:scale(1)}
-}
-
-@media(prefers-reduced-motion:reduce){
-  .bottom-nav button{
-    animation:none!important;
-    transition:none!important;
-  }
-}
-
-/* VELTRIX NATURAL WATER DESIGN */
-
-.dashboard:not(.admin-dashboard) > .bottom-nav{
-  background:rgba(25,24,20,.45)!important;
-  backdrop-filter:blur(12px);
-  border:1px solid #c6a84b33!important;
-  gap:12px!important;
-}
-
-.dashboard > .bottom-nav button{
-  border-radius:62% 38% 44% 56% / 49% 58% 42% 51%!important;
-  background:
-    radial-gradient(ellipse at 27% 23%,#ffffff99 0%,transparent 9%),
-    radial-gradient(ellipse at 72% 82%,#ffffff88 0%,transparent 12%),
-    linear-gradient(135deg,#ffffff16,transparent 45%,#ffffff12)!important;
-  backdrop-filter:blur(2px) saturate(160%);
-  border:1px solid #ffffff22!important;
-  box-shadow:
-    inset 1px 2px 3px #ffffff66,
-    inset -2px -3px 5px #ffffff22,
-    inset 3px -3px 6px #0004,
-    2px 5px 7px #0006!important;
-}
-
-.dashboard > .bottom-nav button:nth-child(even){
-  border-radius:43% 57% 62% 38% / 55% 43% 57% 45%!important;
-}
-
-.dashboard > .bottom-nav button::before{
-  top:13%;
-  left:19%;
-  width:22%;
-  height:5%;
-  background:#ffffffbb;
-  transform:rotate(-35deg);
-  filter:blur(.5px);
-}
-
-.dashboard > .bottom-nav .nav-icon{
-  font-size:0!important;
-  width:24px;
-  height:24px;
-  background:#e9cb80;
-  mask-size:contain;
-  mask-position:center;
-  mask-repeat:no-repeat;
-}
-
-.dashboard > .bottom-nav button:nth-child(1) .nav-icon{
-  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M3 10L12 3l9 7v11H3zM9 21v-8h6v8'/%3E%3C/svg%3E");
-}
-
-.dashboard > .bottom-nav button:nth-child(2) .nav-icon{
-  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Crect x='3' y='5' width='18' height='15' rx='3'/%3E%3Cpath d='M21 10h-6v5h6M16 12.5h1'/%3E%3C/svg%3E");
-}
-
-.dashboard > .bottom-nav button:nth-child(3) .nav-icon{
-  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M3 19V5M3 19h18M6 15l5-6 4 4 6-8M16 5h5v5'/%3E%3C/svg%3E");
-}
-
-.dashboard > .bottom-nav button:nth-child(4) .nav-icon{
-  mask-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6'%3E%3Cpath d='M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5'/%3E%3C/svg%3E");
-}
-
-.dashboard > .bottom-nav button:nth-child(n+5) .nav-icon{
-  font-size:23px!important;
-  background:none;
-  filter:grayscale(1) sepia(1);
-}
-
-.dashboard > .bottom-nav button.active{
-  border-color:#e9cb80!important;
-  box-shadow:
-    inset 1px 2px 4px #ffffff55,
-    inset -2px -3px 5px #ffffff22,
-    0 0 10px #d4af3744!important;
-}
-
-.dashboard > .bottom-nav button:active{
-  transform:scale(1.06,.74);
-  border-radius:45% 55% 35% 65%!important;
-}
-
-.dashboard > .bottom-nav small{
-  font-size:10px!important;
-  text-align:center!important;
-  color:#fff!important;
-  overflow-wrap:anywhere!important;
-}
-
-/* VELTRIX AQUA WATER DROPS */
-
-.dashboard > .bottom-nav button,
-.dashboard > .bottom-nav button:nth-child(even){
-  border-radius:65% 35% 48% 52% / 55% 45% 55% 45%!important;
-  background:
-    radial-gradient(ellipse at 27% 22%,#ffffffcc 0%,transparent 13%),
-    radial-gradient(ellipse at 65% 80%,#baf5ff 0%,transparent 35%),
-    linear-gradient(145deg,#bceeff 0%,#67c7e9 30%,#299bc9 65%,#12668d 100%)!important;
-  border:1px solid #a7eaff!important;
-  box-shadow:
-    inset 2px 3px 6px #ffffff88,
-    inset -3px -5px 8px #075b8b88,
-    0 5px 10px #0007!important;
-}
-
-.dashboard > .bottom-nav button::before{
-  background:#ffffffdd;
-  width:24%;
-  height:6%;
-  filter:blur(.4px);
-}
-
-.dashboard > .bottom-nav .nav-icon{
-  background-color:#fff5cc;
-}
-
-.dashboard > .bottom-nav small{
-  color:#082c40!important;
+  color:#f5c518!important;
   font-weight:700!important;
-  font-size:10px!important;
-}
-
-.dashboard > .bottom-nav button.active{
-  border:2px solid #ffe098!important;
-  box-shadow:
-    inset 2px 3px 6px #ffffff99,
-    0 0 12px #72d9ff88!important;
-}
-
-.dashboard > .bottom-nav button.active small{
-  color:#082c40!important;
 }
 
 .dashboard > .bottom-nav button:active{
-  transform:scale(1.08,.72);
-  border-radius:48% 52% 40% 60%!important;
+  background:#d4af3730!important;
 }
 
-/* VELTRIX TRANSPARENT AQUA DROPS */
-
-.dashboard:not(.admin-dashboard){
-  padding-bottom:95px!important;
-}
-
-.dashboard:not(.admin-dashboard) > .bottom-nav{
-  background:rgba(15,18,20,.18)!important;
-  backdrop-filter:blur(3px)!important;
-  -webkit-backdrop-filter:blur(3px)!important;
-  padding:9px!important;
-  gap:10px!important;
-  border:1px solid #ffffff20!important;
-}
-
-.dashboard > .bottom-nav button,
-.dashboard > .bottom-nav button:nth-child(even){
-  flex:0 0 64px!important;
-  width:64px!important;
-  min-width:64px!important;
-  height:64px!important;
-  padding:5px!important;
-  gap:4px!important;
-  border-radius:58% 42% 48% 52% / 48% 54% 46% 52%!important;
-  background:
-    radial-gradient(ellipse at 25% 20%,#ffffffbb,transparent 15%),
-    radial-gradient(ellipse at 75% 85%,#c6f5ff88,transparent 25%),
-    linear-gradient(145deg,#b4eaff55,#62c9ed18 50%,#55b8df44)!important;
-  backdrop-filter:blur(1px) saturate(150%);
-  -webkit-backdrop-filter:blur(1px) saturate(150%);
-  border:1px solid #c8efff77!important;
-  box-shadow:
-    inset 2px 2px 4px #ffffff77,
-    inset -2px -3px 5px #66cfff44,
-    0 4px 7px #0005!important;
-}
-
-.dashboard > .bottom-nav button::before{
-  width:22%;
-  height:5%;
-  background:#ffffffcc;
-}
-
-.dashboard > .bottom-nav .nav-icon{
-  width:21px!important;
-  height:21px!important;
-}
-
-.dashboard > .bottom-nav button:nth-child(n+5) .nav-icon{
-  font-size:20px!important;
-}
-
-.dashboard > .bottom-nav small{
-  font-size:9px!important;
-  color:#ffffff!important;
-  text-shadow:0 1px 3px #000;
-}
-
-.dashboard > .bottom-nav button.active{
-  border:1px solid #ffe098!important;
-  box-shadow:
-    inset 2px 2px 5px #ffffff88,
-    0 0 9px #e5c76b66!important;
-}
-
-.dashboard > .bottom-nav button.active small{
-  color:#ffe5a0!important;
+.dashboard > .bottom-nav button::before,
+.dashboard > .bottom-nav button::after{
+  content:none!important;
 }
