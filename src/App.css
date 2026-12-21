@@ -1018,3 +1018,52 @@ body:not(:has(.theme-light)){
   color:#fff!important;
   overflow-wrap:anywhere!important;
 }
+
+/* VELTRIX AQUA WATER DROPS */
+
+.dashboard > .bottom-nav button,
+.dashboard > .bottom-nav button:nth-child(even){
+  border-radius:65% 35% 48% 52% / 55% 45% 55% 45%!important;
+  background:
+    radial-gradient(ellipse at 27% 22%,#ffffffcc 0%,transparent 13%),
+    radial-gradient(ellipse at 65% 80%,#baf5ff 0%,transparent 35%),
+    linear-gradient(145deg,#bceeff 0%,#67c7e9 30%,#299bc9 65%,#12668d 100%)!important;
+  border:1px solid #a7eaff!important;
+  box-shadow:
+    inset 2px 3px 6px #ffffff88,
+    inset -3px -5px 8px #075b8b88,
+    0 5px 10px #0007!important;
+}
+
+.dashboard > .bottom-nav button::before{
+  background:#ffffffdd;
+  width:24%;
+  height:6%;
+  filter:blur(.4px);
+}
+
+.dashboard > .bottom-nav .nav-icon{
+  background-color:#fff5cc;
+}
+
+.dashboard > .bottom-nav small{
+  color:#082c40!important;
+  font-weight:700!important;
+  font-size:10px!important;
+}
+
+.dashboard > .bottom-nav button.active{
+  border:2px solid #ffe098!important;
+  box-shadow:
+    inset 2px 3px 6px #ffffff99,
+    0 0 12px #72d9ff88!important;
+}
+
+.dashboard > .bottom-nav button.active small{
+  color:#082c40!important;
+}
+
+.dashboard > .bottom-nav button:active{
+  transform:scale(1.08,.72);
+  border-radius:48% 52% 40% 60%!important;
+}
