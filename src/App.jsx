@@ -591,6 +591,11 @@ function logout(){
   }
 
   if(adminToken)return <main className="app dashboard admin-dashboard" dir={pageDirection}>
+    <nav className="bottom-nav" dir={["fa","ps","ar","ur"].includes(language)?"rtl":"ltr"}>
+      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
+        <button key={p} className={page===p?"active":""} onClick={()=>setPage(p)}><span className="nav-icon">{siteSettings.menuIcons?.[p]||"📌"}</span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
+      )}
+    </nav>
     <header className="topbar">
       <strong>پنل مدیریت VELTRIX WALLET</strong>
       <button className="logout" onClick={async()=>{
@@ -843,7 +848,9 @@ function logout(){
   </main>;
 
   return <main className={"app dashboard theme-"+userTheme} dir={pageDirection}
-    onTouchStart={e=>{
+    onTouchStart={e=>
+
+{
       if(window.scrollY<=2 && !e.target.closest('.bottom-nav')){
         touchStartY.current=e.touches[0].clientY;
       }else{
@@ -1171,11 +1178,7 @@ function logout(){
         <button className="logout" onClick={logout}>{t("logout")}</button>
     </section>}
 
-    <nav className="bottom-nav">
-      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
-        <button key={p} onClick={()=>setPage(p)}><span className="nav-icon">{siteSettings.menuIcons?.[p]||"📌"}</span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
-      )}
-    </nav>
+
     <p className="notice">VELTRIX WALLET</p>
     <p>{message}</p>
   </main>;

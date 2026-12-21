@@ -739,3 +739,29 @@ body:not(:has(.theme-light)){
   .bottom-nav button{min-width:90px}
   .balance-card h1{font-size:32px}
 }
+
+/* VELTRIX TOP NAVIGATION */
+.bottom-nav{
+  position:sticky;
+  top:0;
+  bottom:auto;
+  margin:0 0 14px;
+  direction:inherit;
+  border-radius:14px;
+  z-index:30;
+  padding:7px;
+}
+.bottom-nav[dir="ltr"]{direction:ltr}
+.bottom-nav[dir="rtl"]{direction:rtl}
+.bottom-nav button{
+  min-width:100px;
+  padding:12px 10px;
+}
+.bottom-nav button.active{
+  background:#d4af3725;
+  border-inline-start:3px solid #ffc400;
+}
+.bottom-nav button.active small{
+  color:#d4a82b;
+  font-weight:700;
+}
