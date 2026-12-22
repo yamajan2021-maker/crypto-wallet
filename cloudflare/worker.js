@@ -1,3 +1,5 @@
+import { Country, State } from 'country-state-city';
+import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import {
   passkeyOptions, verifyPasskey,
   loginOptions, verifyPasskeyLogin
@@ -437,6 +439,23 @@ async function handleApi(req, env) {
     if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
 
     const name = String(body.name || '').trim().slice(0, 80);
+    const surname=String(body.surname||'').trim();
+    const country=String(body.country||'').trim().toUpperCase();
+    const province=String(body.province||'').trim();
+    const mobile=String(body.mobile||'').trim();
+    const selectedCountry=Country.getCountryByCode(country);
+    const states=selectedCountry?State.getStatesOfCountry(country):[];
+    const phone=parsePhoneNumberFromString(mobile);
+
+    if(!surname||surname.length>80||
+       !selectedCountry||
+       !province||province.length>120||
+       (states.length>0&&!states.some(st=>st.name===province))||
+       !phone?.isValid()||phone.country!==country){
+      return json({
+        message:'تخلص، کشور، ولایت و شماره موبایل معتبر الزامی است.'
+      },400);
+    }
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
     const referralCode = String(body.referralCode || '').trim().toUpperCase();
@@ -463,6 +482,12 @@ async function handleApi(req, env) {
     const user = {
       id: id('usr_'),
       name,
+      firstName:name,
+      surname,
+      country,
+      province,
+      mobile:phone.number,
+      mobileVerified:false,
       email,
       passwordHash: await bcrypt.hash(password, 12),
       referralCode: crypto.randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase(),
@@ -539,7 +564,16 @@ async function handleApi(req, env) {
           WHERE email=? AND code_hash=? AND expires_at>? AND attempts<5
         )`).bind(u.id,u.name,email,u.passwordHash,'not_verified',0,
           u.referralCode,u.referredBy,'','{}',u.createdAt,
-          JSON.stringify({status:'active',sessionVersion:0}),
+          JSON.stringify({
+            status:'active',
+            sessionVersion:0,
+            firstName:u.firstName||u.name,
+            surname:u.surname||'',
+            country:u.country||'',
+            province:u.province||'',
+            mobile:u.mobile||'',
+            mobileVerified:false
+          }),
           email,hash,Date.now()),
         DB.prepare(`DELETE FROM pending_registrations
           WHERE email=? AND code_hash=? AND EXISTS

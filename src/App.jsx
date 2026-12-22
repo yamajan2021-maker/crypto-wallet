@@ -1,3 +1,5 @@
+import { Country, State } from 'country-state-city';
+import { getCountryCallingCode, parsePhoneNumberFromString } from 'libphonenumber-js';
 import {
   startRegistration,startAuthentication
 } from '@simplewebauthn/browser';
@@ -131,6 +133,26 @@ export default function App(){
   const touchStartY=useRef(null);
   const [mode,setMode]=useState('register');
   const [name,setName]=useState('');
+  const [surname,setSurname]=useState('');
+  const [registerCountry,setRegisterCountry]=useState('');
+  const [province,setProvince]=useState('');
+  const [mobile,setMobile]=useState('');
+  const [adminSelectedUser,setAdminSelectedUser]=useState(null);
+
+  const registrationCountries=Country.getAllCountries();
+  const registrationStates=registerCountry?State.getStatesOfCountry(registerCountry):[];
+  const countryLabel=code=>{
+    if(!code)return 'ثبت نشده';
+    try{
+      return new Intl.DisplayNames([language==='fa'?'fa':language],{type:'region'}).of(code);
+    }catch{
+      return Country.getCountryByCode(code)?.name||code;
+    }
+  };
+  const dialCode=code=>{
+    try{return '+'+getCountryCallingCode(code);}
+    catch{return '';}
+  };
   const [email,setEmail]=useState('');
   const [password,setPassword]=useState('');
 
@@ -454,7 +476,18 @@ export default function App(){
         setAdminToken(d.token);setAdminStep(0);setMessage('');return;
       }
       if(mode==='register'){
-        const d=await request('/register','',{method:'POST',body:JSON.stringify({name,email,password,referralCode:refCode})});
+        const phone=parsePhoneNumberFromString(mobile,registerCountry);
+        if(!phone?.isValid()||phone.country!==registerCountry){
+          throw new Error('شماره موبایل معتبر وارد کنید.');
+        }
+        const d=await request('/register','',{
+          method:'POST',
+          body:JSON.stringify({
+            name,surname,country:registerCountry,province,
+            mobile:phone.number,
+            email,password,referralCode:refCode
+          })
+        });
         setRegisterStep(1);setMessage(d.message||'کد تأیید به ایمیل شما ارسال شد.');return;
       }
       const d=await request('/login','',{method:'POST',body:JSON.stringify({email,password})});
@@ -901,7 +934,39 @@ function logout(){
 <section className="panel">
       <h2>کاربران</h2>
       {adminUsers.map(u=><div className="coin" key={u.id}>
-        <div><strong>{u.name}</strong><small>{u.email}</small><small>شناسه: {u.id}</small></div>
+        <div>
+          <button type="button"
+            onClick={()=>setAdminSelectedUser(v=>v===u.id?null:u.id)}>
+            {u.name} {u.surname||''} — جزئیات
+          </button>
+          <small>{u.email}</small>
+          <small>شناسه: {u.id}</small>
+        </div>
+        {adminSelectedUser===u.id&&
+          <div className="vx-user-details">
+            {[
+              ['اسم',u.firstName||u.name],
+              ['تخلص',u.surname],
+              ['کشور',countryLabel(u.country)],
+              ['ولایت',u.province],
+              ['شماره موبایل',u.mobile],
+              ['تأیید موبایل','تأیید نشده'],
+              ['ایمیل',u.email],
+              ['کد دعوت',u.referralCode],
+              ['شناسه معرف',u.referredBy],
+              ['دعوت‌شدگان',adminUsers.filter(x=>x.referredBy===u.id).length],
+              ['تاریخ ثبت‌نام',u.createdAt],
+              ['احراز هویت',u.kycStatus],
+              ['وضعیت حساب',u.status],
+              ['موجودی',(u.balance||0)+' USDT']
+            ].map(([label,value])=>
+              <div className="vx-user-detail" key={label}>
+                <small>{label}</small>
+                <strong>{value??'ثبت نشده'}</strong>
+              </div>
+            )}
+          </div>
+        }
         <div className="coin-right"><small>{u.kycStatus}</small><small>{u.balance||0} USDT</small></div>
         <input type="text" inputMode="decimal" placeholder="مبلغ شارژ آزمایشی USDT" value={adminCreditAmounts[u.id]||''} onChange={e=>setAdminCreditAmounts(v=>({...v,[u.id]:e.target.value}))}/>
         <button onClick={()=>{
@@ -1044,6 +1109,57 @@ function logout(){
           {mode==='register'&&<>
             <label>{at(4)}</label>
             <input value={name} onChange={e=>setName(e.target.value)} required/>
+            <label>تخلص / Last name</label>
+            <input value={surname}
+              onChange={e=>setSurname(e.target.value)}
+              maxLength={80} required/>
+
+            <label>کشور / Country</label>
+            <select value={registerCountry} required
+              onChange={e=>{
+                setRegisterCountry(e.target.value);
+                setProvince('');
+                setMobile('');
+              }}>
+              <option value="">انتخاب کشور</option>
+              {registrationCountries.map(c=>
+                <option key={c.isoCode} value={c.isoCode}>
+                  {c.flag} {countryLabel(c.isoCode)}
+                </option>
+              )}
+            </select>
+
+            <label>ولایت / Province</label>
+            {registrationStates.length>0?
+              <select value={province} required
+                onChange={e=>setProvince(e.target.value)}>
+                <option value="">انتخاب ولایت</option>
+                {registrationStates.map(st=>
+                  <option key={st.isoCode} value={st.name}>
+                    {st.name}
+                  </option>
+                )}
+              </select>:
+              <input value={province}
+                disabled={!registerCountry}
+                onChange={e=>setProvince(e.target.value)}
+                placeholder="ولایت یا منطقه"
+                maxLength={120} required/>
+            }
+
+            <label>شماره موبایل / Mobile</label>
+            <div className="vx-phone" dir="ltr">
+              <span>{dialCode(registerCountry)}</span>
+              <input type="tel"
+                inputMode="tel"
+                autoComplete="tel-national"
+                value={mobile}
+                disabled={!registerCountry}
+                onChange={e=>setMobile(e.target.value)}
+                placeholder="Mobile number"
+                maxLength={20} required/>
+            </div>
+
             <label>{at(5)}</label>
             <input value={refCode} onChange={e=>setRefCode(e.target.value)}/>
           </>}
