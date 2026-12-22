@@ -1133,7 +1133,10 @@ function logout(){
         <h1>{shownBalance(wallet?.balance??user?.balance??0)} USDT</h1>
         <span className="gain">{t("internalBalance")}</span>
         <div className="actions">
-          <button onClick={()=>setPage('کیف پول')}>{t("wallet")}</button>
+          <button onClick={()=>{
+  setPage('کیف پول');
+  setTimeout(()=>document.getElementById('vx-deposit-area')?.scrollIntoView({behavior:'smooth'}),150);
+}}>{({fa:"واریز",en:"Deposit",ps:"زیرمه",ar:"إيداع",ur:"جمع",tr:"Yatır",ru:"Пополнить",zh:"充值"})[language]||"Deposit"}</button>
           <button onClick={()=>setPage('برداشت')}>{t("withdraw")}</button>
         </div>
       </section>
