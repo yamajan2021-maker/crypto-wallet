@@ -1278,32 +1278,43 @@ function logout(){
 </span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
       )}
     </nav>
-    <header className="topbar">
-      <div className="brand">
-        <span className="logo">{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <span className="veltrix-crown">♛</span><b>V</b></>}</span>
-        <div className="veltrix-brand-copy"><strong>{siteSettings.siteName||"VELTRIX WALLET"}</strong><small>ASSET SECURITY, FINANCIAL FREEDOM.</small></div>
-        <button type="button" className="theme-toggle" onClick={toggleUserTheme} title={userTheme==='dark'?'حالت روشن':'حالت تاریک'}>{userTheme==='dark'?'🌙':'☀️'}</button>
+    <header className="vp-header">
+      <div className="vp-brand">
+        <div className="vp-logo">
+          {siteSettings.siteLogo?
+            <img src={siteSettings.siteLogo} alt="VELTRIX"/>:
+            <svg viewBox="0 0 100 100" aria-hidden="true">
+              <path d="M16 12L33 22L50 5L67 22L84 12L76 35H24Z" fill="currentColor"/>
+              <path d="M12 42H34L50 75L66 42H88L50 98Z" fill="currentColor"/>
+            </svg>}
+        </div>
+        <strong>{siteSettings.siteName||"VELTRIX WALLET"}</strong>
+        <small>ASSET SECURITY, FINANCIAL FREEDOM</small>
       </div>
-      <div className="topbar-actions">
-        <div className="avatar-box">
-          <label className="topbar-avatar-picker" title="انتخاب عکس پروفایل">
-            <span className="topbar-avatar">
-              {profilePhoto?.startsWith('avatar:')?
-                (user?.name||email||"V").slice(0,1).toUpperCase():
-                profilePhoto?
-                  <img src={profilePhoto} alt="عکس پروفایل"/>:
-                  (user?.name||email||"V").slice(0,1).toUpperCase()
-              }
-            </span>
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleTopAvatarChange}/>
-          </label>
-              </div>
+
+      <div className="vp-profile">
+        <label className="vp-avatar" title="Profile">
+          {profilePhoto&&!profilePhoto.startsWith('avatar:')?
+            <img src={profilePhoto} alt="Profile"/>:
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+              <circle cx="12" cy="8" r="4"/>
+              <path d="M4 22v-3a8 8 0 0 1 16 0v3"/>
+            </svg>}
+          <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleTopAvatarChange}/>
+        </label>
+
+        <div className="vp-person">
+          <strong>{[user?.firstName,user?.surname].filter(v=>v&&!String(v).includes('@')).join(' ')||
+            (user?.name&&!user.name.includes('@')?user.name:'')}</strong>
+
+          <span className={user?.kycStatus==='verified'?'vp-verified':'vp-unverified'}>
+            {user?.kycStatus==='verified'?'✓ Verified':
+              user?.kycStatus==='pending'?'◷ Pending':
+              user?.kycStatus==='rejected'?'Rejected':'Not verified'}
+          </span>
+        </div>
       </div>
     </header>
-    <div className="welcome">
-      {t("welcome")}، {user?.name||email}
-      {user?.kycStatus==='verified'?<span className="verified-status">✓ {t("verifiedLabel")}</span>:<span className="not-verified-status">{t("unverifiedLabel")}</span>}
-    </div>
 
     {page==='خانه'&&<>
       <section className="balance-card">
