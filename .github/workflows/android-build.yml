@@ -52,17 +52,42 @@ jobs:
       - name: Sync Android
         run: npx cap sync android
 
-      - name: Build APK
+      - name: Build Release APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleRelease --no-daemon
 
-      - name: Prepare APK
+      - name: Sign and verify APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/veltrix-release.p12"
+          trap 'rm -f "$KEYSTORE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE"
+          test -s "$KEYSTORE"
+          test -n "$KEYSTORE_PASSWORD"
+          TOOLS="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p output
-          cp android/app/build/outputs/apk/debug/app-debug.apk \
-          output/VELTRIX-WALLET-v1.0.apk
+          "$TOOLS/zipalign" -P 16 -f 4 \
+            android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            "$RUNNER_TEMP/veltrix-aligned.apk"
+          "$TOOLS/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-type PKCS12 \
+            --ks-key-alias veltrix \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEYSTORE_PASSWORD \
+            --out output/VELTRIX-WALLET-v1.0.apk \
+            "$RUNNER_TEMP/veltrix-aligned.apk"
+          "$TOOLS/apksigner" verify --verbose --print-certs \
+            output/VELTRIX-WALLET-v1.0.apk > "$RUNNER_TEMP/cert-check.txt"
+          cat "$RUNNER_TEMP/cert-check.txt"
+          grep -Fqi 'SHA-256 digest: e362384af10c2880a262cd5f3b65e7875612b8d459222e5b267be221c84b558d' "$RUNNER_TEMP/cert-check.txt"
+          echo "SUCCESS: Official VELTRIX signature verified"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
