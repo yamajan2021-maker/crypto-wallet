@@ -25,6 +25,38 @@ async function request(path,token='',options={}){
   return d;
 }
 
+
+function makeVeltrixAvatar(i){
+  const canvas=document.createElement('canvas');
+  canvas.width=160;canvas.height=160;
+  const ctx=canvas.getContext('2d');
+  const colors=['#344c64','#486452','#51456a','#69495b','#355b63','#755b43'];
+  const skin=['#e8bd94','#c98e65','#f0c7a7','#e7b48c','#c99171','#f0c9a8'][i];
+  ctx.fillStyle=colors[i];
+  ctx.fillRect(0,0,160,160);
+  const circle=(x,y,r,color)=>{
+    ctx.fillStyle=color;
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+  };
+  if(i>=3){
+    ctx.fillStyle='#302521';
+    ctx.beginPath();ctx.roundRect(43,25,74,105,35);ctx.fill();
+  }
+  circle(80,150,53,'#e4e7eb');
+  ctx.fillStyle=skin;ctx.fillRect(68,94,24,30);
+  circle(80,70,34,skin);
+  ctx.fillStyle='#302521';
+  ctx.beginPath();
+  ctx.ellipse(80,48,35,22,0,Math.PI,Math.PI*2);
+  ctx.fill();
+  circle(68,72,2.5,'#302521');
+  circle(92,72,2.5,'#302521');
+  ctx.strokeStyle='#995b50';
+  ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(80,84,9,0.2,Math.PI-0.2);ctx.stroke();
+  return canvas.toDataURL('image/jpeg',0.9);
+}
+
 export default function App(){
   const [language,setLanguage]=useState(()=>localStorage.getItem("veltrix_language")||"en");
   const pageDirection=VELTRIX_RTL.includes(language)?"rtl":"ltr";
@@ -175,7 +207,7 @@ export default function App(){
     const me=await request('/me',t);
     setUser(me.user);
     setUserTheme(me.user.theme==='light'?'light':'dark');
-    setProfileName(me.user.name||'');
+    setProfileName(me.user.name===me.user.email?'':(me.user.name||''));
     setProfilePhoto(me.user.profilePhoto||'');
 
     const results=await Promise.allSettled([
@@ -1122,9 +1154,21 @@ function logout(){
 
     {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2><details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{t("accountGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><form onSubmit={saveProfile}>
         <label>{t("displayName")}</label>
-        <input value={profileName} onChange={e=>setProfileName(e.target.value)}/>
+        <input value={profileName} onChange={e=>setProfileName(e.target.value)} minLength={2} maxLength={80} required autoComplete="name"/>
         <label>{t("profilePhoto")}</label>
-        <button type="button" className="vs-action" onClick={()=>setProfilePhoto('')}>{t("defaultAvatar")}</button>
+
+        <div className="vx-avatar-grid">
+          {[0,1,2,3,4,5].map(i=>{
+            const photo=makeVeltrixAvatar(i);
+            return <button type="button" key={i}
+              className={profilePhoto===photo?'vx-avatar selected':'vx-avatar'}
+              aria-label={'Avatar '+(i+1)}
+              onClick={()=>setProfilePhoto(photo)}>
+              <img src={photo} alt={'Avatar '+(i+1)}/>
+            </button>;
+          })}
+        </div>
+
         <label>{t("chooseGallery")}</label>
         <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{
           const file=e.target.files?.[0];
