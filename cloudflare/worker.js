@@ -50,6 +50,56 @@ async function sendBrevoCode(env,email,code,reset=false) {
   }
 }
 
+
+async function sendFinancialNotice(env,userId,kind,amount,status){
+  try{
+    const DB=env.DB;
+    const row=await DB.prepare(
+      'SELECT setting_value FROM app_settings WHERE setting_key=?'
+    ).bind('notifications:'+userId).first();
+
+    const settings=parseJSON(row?.setting_value);
+    if(settings[kind]!==true)return;
+
+    const user=await findUser(DB,userId);
+    if(!user?.email)return;
+
+    const label=kind==='deposit'?'واریز':'برداشت';
+
+    const response=await fetch(
+      'https://api.brevo.com/v3/smtp/email',{
+        method:'POST',
+        headers:{
+          'api-key':env.BREVO_API_KEY,
+          'Content-Type':'application/json'
+        },
+        body:JSON.stringify({
+          sender:{
+            name:'VELTRIX WALLET',
+            email:'support@veltrixwallet.net'
+          },
+          to:[{email:user.email}],
+          subject:'VELTRIX WALLET | اعلان '+label,
+          textContent:[
+            'کاربر گرامی،',
+            'نوع درخواست: '+label,
+            'مبلغ: '+amount+' USDT',
+            'وضعیت: '+status,
+            'https://veltrixwallet.net'
+          ].join('\n')
+        }),
+        signal:AbortSignal.timeout(5000)
+      }
+    );
+
+    if(!response.ok)
+      console.error('Notice email HTTP:',response.status);
+
+  }catch{
+    console.error('Notice email failed');
+  }
+}
+
 function parseJSON(value, fallback = {}) {
   try { return JSON.parse(value || '{}'); }
   catch { return fallback; }
@@ -991,6 +1041,8 @@ if (method === 'GET' && path === '/api/history') {
     };
 
     await insertItem(DB, 'deposits', deposit, auth.user.id);
+await sendFinancialNotice(env,auth.user.id,'deposit',deposit.amount,'ثبت شد؛ در انتظار بررسی');
+
     return json({ message: 'درخواست واریز ثبت شد و منتظر بررسی مدیر است.', deposit }, 201);
   }
 
@@ -1059,7 +1111,9 @@ if (method === 'GET' && path === '/api/history') {
       ).bind(newBalance, user.id)
     ]);
 
-    return json({
+
+await sendFinancialNotice(env,user.id,'withdrawal',withdrawal.amount,'ثبت شد؛ در انتظار بررسی');
+return json({
       message: 'درخواست برداشت ثبت شد.',
       withdrawal
     }, 201);
@@ -1368,7 +1422,9 @@ if (method === 'GET' && path === '/api/history') {
         if (!result.meta || result.meta.changes !== 1) {
           return json({ message: 'این درخواست قبلاً بررسی شده است.' }, 409);
         }
-        return json({ message: 'درخواست واریز رد شد.' });
+
+await sendFinancialNotice(env,deposit.userId,'deposit',deposit.amount,'رد شد');
+return json({ message: 'درخواست واریز رد شد.' });
       }
 
       const amount = Number(deposit.amount);
@@ -1409,7 +1465,9 @@ if (method === 'GET' && path === '/api/history') {
         return json({ message: 'تأیید انجام نشد؛ درخواست احتمالاً قبلاً بررسی شده است.' }, 409);
       }
 
-      return json({ message: 'واریز تأیید شد و موجودی داخلی کاربر افزایش یافت.' });
+
+await sendFinancialNotice(env,deposit.userId,'deposit',deposit.amount,'تأیید شد و موجودی داخلی افزایش یافت');
+return json({ message: 'واریز تأیید شد و موجودی داخلی کاربر افزایش یافت.' });
     }
     if (method === 'GET' && path === '/api/admin/withdrawals') {
       return json({ withdrawals: await getWithdrawals(DB) });
@@ -1473,7 +1531,14 @@ if (method === 'GET' && path === '/api/history') {
       }
 
       await DB.batch(statements);
-      return json({
+
+await sendFinancialNotice(
+ env,user.id,'withdrawal',withdrawal.amount,
+ action==='approve'
+ ? 'تأیید مدیر؛ انتقال واقعی هنوز انجام نشده'
+ : 'رد شد و مبلغ به موجودی داخلی برگشت'
+);
+return json({
         message: action === 'approve'
           ? 'درخواست تأیید شد؛ انتقال واقعی باید جداگانه انجام شود.'
           : 'درخواست رد شد و مبلغ به موجودی داخلی برگشت.'
