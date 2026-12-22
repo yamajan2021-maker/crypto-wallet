@@ -32,6 +32,9 @@ export default function App(){
   const at=i=>AUTH_TEXT[language]?.[i]||AUTH_TEXT.en[i];
   const t=key=>VELTRIX_TRANSLATIONS[language]?.[key]||VELTRIX_TRANSLATIONS.en[key]||key;
   useEffect(()=>{localStorage.setItem("veltrix_language",language);document.documentElement.lang=language;document.documentElement.dir=pageDirection;},[language,pageDirection]);
+  const [hideBalance,setHideBalance]=useState(()=>localStorage.getItem('veltrix_hide_balance')==='1');
+  useEffect(()=>{localStorage.setItem('veltrix_hide_balance',hideBalance?'1':'0');},[hideBalance]);
+  const shownBalance=value=>hideBalance?'••••••':value;
   const touchStartY=useRef(null);
   const [mode,setMode]=useState('register');
   const [name,setName]=useState('');
@@ -485,9 +488,9 @@ export default function App(){
     e.target.value='';
   }
 
-  async function toggleUserTheme(){
+  async function toggleUserTheme(target){
     const previous=userTheme;
-    const next=previous==='dark'?'light':'dark';
+    const next=target==='dark'||target==='light'?target:previous==='dark'?'light':'dark';
     setUserTheme(next);
     try{
       const d=await request('/profile',token,{method:'PUT',body:JSON.stringify({theme:next})});
@@ -880,10 +883,10 @@ function logout(){
           <label className="topbar-avatar-picker" title="انتخاب عکس پروفایل">
             <span className="topbar-avatar">
               {profilePhoto?.startsWith('avatar:')?
-                profilePhoto.slice(7):
+                (user?.name||email||"V").slice(0,1).toUpperCase():
                 profilePhoto?
                   <img src={profilePhoto} alt="عکس پروفایل"/>:
-                  '👤'
+                  (user?.name||email||"V").slice(0,1).toUpperCase()
               }
             </span>
             <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleTopAvatarChange}/>
@@ -893,13 +896,13 @@ function logout(){
     </header>
     <div className="welcome">
       {t("welcome")}، {user?.name||email}
-      {user?.kycStatus==='verified'?<span className="verified-status">✓ Verified</span>:<span className="not-verified-status">⚠ Not Verified — Please verify your identity</span>}
+      {user?.kycStatus==='verified'?<span className="verified-status">✓ {t("verifiedLabel")}</span>:<span className="not-verified-status">{t("unverifiedLabel")}</span>}
     </div>
 
     {page==='خانه'&&<>
       <section className="balance-card">
         <p>{t("totalBalance")}</p>
-        <h1>{wallet?.balance??user?.balance??0} USDT</h1>
+        <h1>{shownBalance(wallet?.balance??user?.balance??0)} USDT</h1>
         <span className="gain">{t("internalBalance")}</span>
         <div className="actions">
           <button onClick={()=>setPage('کیف پول')}>{t("wallet")}</button>
@@ -909,25 +912,22 @@ function logout(){
       <section className="panel">
         <h2>{t("myAssets")}</h2>
         <div className="coin">
-          <div><strong>USDT</strong><small>USDT</small></div>
-          <div className="coin-right"><strong>{wallet?.balance??0}</strong><small>{t("internalBalance")}</small></div>
+          <div className="asset-identity"><span className="asset-symbol asset-USDT">₮</span><div><strong>USDT</strong><small>Tether</small></div></div>
+          <div className="coin-right"><strong>{shownBalance(wallet?.balance??0)}</strong><small>{t("internalBalance")}</small></div>
         </div>
       </section>
     </>}
 
     {page==='کیف پول'&&<section className="panel">
       <h2>{t("internalWallet")}</h2>
-      <h1>{wallet?.balance??0} USDT</h1>
+      <h1>{shownBalance(wallet?.balance??0)} USDT</h1>
       <p className="notice">{t("internalNotice")}</p>
       <h2>{t("myAssets")}</h2>
       {['USDT','BTC','ETH','SOL'].map(coin=>{
         const asset = wallet?.wallets?.[coin] || {available:0,locked:0};
         return <div className="coin" key={coin}>
-          <div>
-            <strong>{coin}</strong>
-            <small>{t("available")}: {asset.available}</small>
-            <small>{t("locked")}: {asset.locked}</small>
-          </div>
+          <div className="asset-identity"><span className={'asset-symbol asset-'+coin}>{{USDT:'₮',BTC:'₿',ETH:'Ξ',SOL:'≋'}[coin]}</span><strong>{coin}</strong></div>
+          <div className="coin-right"><small>{t("available")}</small><strong>{shownBalance(asset.available)}</strong><small>{t("locked")}: {shownBalance(asset.locked)}</small></div>
         </div>;
       })}
 
@@ -1120,15 +1120,11 @@ function logout(){
       </div>
     </section>}
 
-    {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2><details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{language==="fa"?'حساب کاربری':'Account'}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><form onSubmit={saveProfile}>
+    {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2><details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{t("accountGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><form onSubmit={saveProfile}>
         <label>{t("displayName")}</label>
         <input value={profileName} onChange={e=>setProfileName(e.target.value)}/>
         <label>{t("profilePhoto")}</label>
-        <div style={{display:'flex',gap:'10px',flexWrap:'wrap',alignItems:'center'}}>
-          {['🦊','🐼','🐯','🦁','🐸','🐵','🐺','🐻','🐨','🐱','🦄','🚀'].map(a=>
-            <button type="button" key={a} onClick={()=>setProfilePhoto('avatar:'+a)} style={{fontSize:'25px',padding:'8px',border:profilePhoto==='avatar:'+a?'2px solid #22c55e':'1px solid #888'}}>{a}</button>
-          )}
-        </div>
+        <button type="button" className="vs-action" onClick={()=>setProfilePhoto('')}>{t("defaultAvatar")}</button>
         <label>{t("chooseGallery")}</label>
         <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{
           const file=e.target.files?.[0];
@@ -1155,13 +1151,13 @@ function logout(){
         {profilePhoto&&<div style={{margin:'12px 0'}}>
           <small>{t("profilePreview")}</small>
           {profilePhoto.startsWith('avatar:')?
-            <div style={{fontSize:'55px'}}>{profilePhoto.slice(7)}</div>:
+            <div style={{fontSize:'55px'}}>{(user?.name||email||"V").slice(0,1).toUpperCase()}</div>:
             <img src={profilePhoto} alt={t("profilePreview")} style={{width:'90px',height:'90px',objectFit:'cover',borderRadius:'50%'}}/>
           }
         </div>}
         <button className="submit">{t("saveProfile")}</button>
       </form><p className="vs-item">{email}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7zM8 12l3 3 5-6"/></svg><span>{language==="fa"?'امنیت حساب':'Security'}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><form onSubmit={changeUserPassword} className="password-change-form">
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7zM8 12l3 3 5-6"/></svg><span>{t("securityGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><form onSubmit={changeUserPassword} className="password-change-form">
           <h3>تغییر رمز عبور</h3>
           <label>رمز فعلی</label>
           <input type="password" autoComplete="current-password" value={changeCurrentPassword} onChange={e=>setChangeCurrentPassword(e.target.value)} required />
@@ -1173,12 +1169,12 @@ function logout(){
             {changingPassword?'در حال تغییر...':'تغییر رمز عبور'}
           </button>
         </form><p className="vs-pending">{language==="fa"?'ورود دومرحله\u200cای — هنوز فعال نیست':'Two-factor authentication — not available'}</p><p className="vs-pending">{language==="fa"?'ورود بیومتریک — هنوز فعال نیست':'Biometric login — not available'}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>{language==="fa"?'ظاهر برنامه':'Appearance'}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><button type="button" className="vs-action" onClick={()=>setUserTheme("dark")}>{language==="fa"?"حالت تاریک":"Dark mode"}</button><button type="button" className="vs-action" onClick={()=>setUserTheme("light")}>{language==="fa"?"حالت روشن":"Light mode"}</button></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>{language==="fa"?'اعلان\u200cها':'Notifications'}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-pending">{language==="fa"?'اعلان معاملات — هنوز فعال نیست':'Trade alerts — not available'}</p><p className="vs-pending">{language==="fa"?'اعلان واریز — هنوز فعال نیست':'Deposit alerts — not available'}</p><p className="vs-pending">{language==="fa"?'اعلان برداشت — هنوز فعال نیست':'Withdrawal alerts — not available'}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v3"/></svg><span>{language==="fa"?'حریم خصوصی':'Privacy'}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-pending">{language==="fa"?'مخفی کردن موجودی — هنوز فعال نیست':'Hide balance — not available'}</p><p className="vs-pending">{language==="fa"?'کنترل نمایش پروفایل — هنوز فعال نیست':'Profile visibility — not available'}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 12h4v7H3zM17 12h4v7h-4zM17 19l-3 3h-3"/></svg><span>{language==="fa"?'پشتیبانی':'Support'}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><a className="vs-action" href="mailto:support@veltrixwallet.net">{language==="fa"?"تماس با پشتیبانی":"Contact support"}</a><p className="vs-pending">{language==="fa"?'سوالات متداول — در حال آماده\u200cسازی':'FAQ — coming soon'}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/></svg><span>{language==="fa"?'درباره برنامه':'About'}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-item">{language==="fa"?'VELTRIX WALLET':'VELTRIX WALLET'}</p><p className="vs-item">{language==="fa"?'امنیت دارایی، آزادی مالی':'Asset Security, Financial Freedom'}</p><p className="vs-pending">{language==="fa"?'قوانین و شرایط — هنوز منتشر نشده':'Terms — not published yet'}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span>{language==="fa"?'انتخاب زبان':'Language'}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="account-language"><label>{t("selectLanguage")}</label><select className="language-select" aria-label="Select language" value={language} onChange={e=>setLanguage(e.target.value)}>{VELTRIX_LANGUAGES.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select></div></div></details><button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>{t("appearanceGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><button type="button" className="vs-action" onClick={()=>toggleUserTheme("dark")}>{language==="fa"?"حالت تاریک":"Dark mode"}</button><button type="button" className="vs-action" onClick={()=>toggleUserTheme("light")}>{language==="fa"?"حالت روشن":"Light mode"}</button></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>{t("notificationsGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-pending">{language==="fa"?'اعلان معاملات — هنوز فعال نیست':'Trade alerts — not available'}</p><p className="vs-pending">{language==="fa"?'اعلان واریز — هنوز فعال نیست':'Deposit alerts — not available'}</p><p className="vs-pending">{language==="fa"?'اعلان برداشت — هنوز فعال نیست':'Withdrawal alerts — not available'}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v3"/></svg><span>{t("privacyGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><label className="vs-switch"><span>{t("hideHomeBalance")}</span><input type="checkbox" checked={hideBalance} onChange={e=>setHideBalance(e.target.checked)}/></label><p className="vs-pending">{language==="fa"?'کنترل نمایش پروفایل — هنوز فعال نیست':'Profile visibility — not available'}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 12h4v7H3zM17 12h4v7h-4zM17 19l-3 3h-3"/></svg><span>{t("supportGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><a className="vs-action" href="mailto:support@veltrixwallet.net">{language==="fa"?"تماس با پشتیبانی":"Contact support"}</a><p className="vs-pending">{language==="fa"?'سوالات متداول — در حال آماده\u200cسازی':'FAQ — coming soon'}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/></svg><span>{t("aboutGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-item">{language==="fa"?'VELTRIX WALLET':'VELTRIX WALLET'}</p><p className="vs-item">{language==="fa"?'امنیت دارایی، آزادی مالی':'Asset Security, Financial Freedom'}</p><p className="vs-pending">{language==="fa"?'قوانین و شرایط — هنوز منتشر نشده':'Terms — not published yet'}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span>{t("languageGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="account-language"><label>{t("selectLanguage")}</label><select className="language-select" aria-label="Select language" value={language} onChange={e=>setLanguage(e.target.value)}>{VELTRIX_LANGUAGES.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select></div></div></details><button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
 
 
     <p className="notice">VELTRIX WALLET</p>
