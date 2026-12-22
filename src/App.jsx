@@ -492,7 +492,7 @@ export default function App(){
   },[token,user?.id]);
 
   async function auth(e){
-    e.preventDefault();setBusy(true);setMessage('در حال بررسی...');
+    e.preventDefault();setBusy(true);setMessage(t("checking"));
     try{
       if(adminStep===1){
         const d=await request('/admin/gate','',{method:'POST',body:JSON.stringify({password:gatePassword})});
@@ -521,7 +521,7 @@ export default function App(){
         setRegisterStep(1);setMessage(d.message||'کد تأیید به ایمیل شما ارسال شد.');return;
       }
       const d=await request('/login','',{method:'POST',body:JSON.stringify({email,password})});
-      setToken(d.token);setUser(d.user);setName(d.user.name||'');setMessage('ورود موفق بود.');
+      setToken(d.token);setUser(d.user);setName(d.user.name||'');setMessage(t("loginSuccess"));
     }catch(e){setMessage(e.message);}
     finally{setBusy(false);}
   }
@@ -1162,12 +1162,12 @@ function logout(){
           {mode==='register'&&<>
             <label>{at(4)}</label>
             <input value={name} onChange={e=>setName(e.target.value)} required/>
-            <label>تخلص / Last name</label>
+            <label>{t("lastName")}</label>
             <input value={surname}
               onChange={e=>setSurname(e.target.value)}
               maxLength={80} required/>
 
-            <label>کشور / Country</label>
+            <label>{t("country")}</label>
             {!geoData&&<small>{
                 geoError?
                 'خطا در بارگذاری کشورها؛ صفحه را تازه‌سازی کنید.':
@@ -1179,7 +1179,7 @@ function logout(){
                 setProvince('');
                 setMobile('');
               }}>
-              <option value="">انتخاب کشور</option>
+              <option value="">{t("selectCountry")}</option>
               {registrationCountries.map(c=>
                 <option key={c.isoCode} value={c.isoCode}>
                   {c.flag} {countryLabel(c.isoCode)}
@@ -1187,11 +1187,11 @@ function logout(){
               )}
             </select>
 
-            <label>ولایت / Province</label>
+            <label>{t("province")}</label>
             {registrationStates.length>0?
               <select value={province} required
                 onChange={e=>setProvince(e.target.value)}>
-                <option value="">انتخاب ولایت</option>
+                <option value="">{t("selectProvince")}</option>
                 {registrationStates.map(st=>
                   <option key={st.isoCode} value={st.name}>
                     {st.name}
@@ -1201,11 +1201,11 @@ function logout(){
               <input value={province}
                 disabled={!registerCountry}
                 onChange={e=>setProvince(e.target.value)}
-                placeholder="ولایت یا منطقه"
+                placeholder={t("province")}
                 maxLength={120} required/>
             }
 
-            <label>شماره موبایل / Mobile</label>
+            <label>{t("mobileNumber")}</label>
             <div className="vx-phone" dir="ltr">
               <span>{dialCode(registerCountry)}</span>
               <input type="tel"
@@ -1303,9 +1303,9 @@ function logout(){
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleTopAvatarChange}/>
         </label>
 <span className={user?.kycStatus==='verified'?'vp-verified':user?.kycStatus==='pending'?'vp-pending':'vp-unverified'}>
-            {user?.kycStatus==='verified'?'✓ Verified':
-              user?.kycStatus==='pending'?'◷ Pending':
-              user?.kycStatus==='rejected'?'Rejected':'Not verified'}
+            {user?.kycStatus==='verified'?("✓ "+t("verifiedLabel")):
+              user?.kycStatus==='pending'?("◷ "+t("pending")):
+              user?.kycStatus==='rejected'?t("rejected"):t("unverifiedLabel")}
           </span>
 </div>
 
@@ -1469,7 +1469,7 @@ function logout(){
 
 
     {page==='تأیید هویت'&&
-<section className={'panel vk-panel vx-identity '+(user?.kycStatus==='verified'?'vx-approved':'')} dir="rtl">
+<section className={'panel vk-panel vx-identity '+(user?.kycStatus==='verified'?'vx-approved':'')} dir={["fa","ps","ar","ur"].includes(language)?"rtl":"ltr"}>
 
 {user?.kycStatus==='verified'?<>
   <div className="vx-success-symbol">
@@ -1481,38 +1481,30 @@ function logout(){
         strokeLinecap="round" strokeLinejoin="round"/>
     </svg>
   </div>
-  <h2 className="vx-success-title">هویت شما تأیید شد</h2>
-  <p className="vx-identity-description">
-    حساب شما با موفقیت احراز هویت شده است.
-  </p>
+  <h2 className="vx-success-title">{t("identitySuccess")}</h2>
+  <p className="vx-identity-description">{t("identitySuccessText")}</p>
   <div className="vx-identity-info">
     <div>
-      <span>♙ نام:</span>
-      <strong>{user?.verifiedName||'نام تأییدشده در دسترس نیست'}</strong>
+      <span>♙ {t("firstName")}:</span>
+      <strong>{user?.verifiedName||t("verifiedNameMissing")}</strong>
     </div>
     <div>
-      <span>♧ وضعیت:</span>
-      <strong className="vx-green">تأیید شده (Verified)</strong>
+      <span>♧ {t("status")}:</span>
+      <strong className="vx-green">{t("verifiedLabel")}</strong>
     </div>
     <div>
-      <span>▣ تاریخ تأیید:</span>
+      <span>▣ {t("verificationDate")}:</span>
       <strong>{user?.verifiedAt&&!Number.isNaN(Date.parse(user.verifiedAt))?
-        new Date(user.verifiedAt).toLocaleDateString('fa-AF',{year:'numeric',month:'long',day:'numeric',calendar:'gregory'}):
-        'ثبت نشده'}</strong>
+        new Date(user.verifiedAt).toLocaleDateString(language==='fa'?'fa-AF':language,{year:'numeric',month:'long',day:'numeric',calendar:'gregory'}):
+        t("notRecorded")}</strong>
     </div>
   </div>
 </>:user?.kycStatus==='pending'?<>
   <div className="vx-wait-symbol">◷</div>
-  <h2 className="vx-wait-title">در انتظار بررسی</h2>
-  <p className="vx-identity-description">
-    مدارک شما دریافت شده و در انتظار بررسی مدیریت است.
-  </p>
-  <div className="vx-wait-box">
-    پس از تأیید، وضعیت حساب شما تغییر خواهد کرد.
-  </div>
-  <button type="button" className="vk-submit" onClick={refreshUser}>
-    بررسی وضعیت
-  </button>
+  <h2 className="vx-wait-title">{t("pending")}</h2>
+  <p className="vx-identity-description">{t("identityPendingText")}</p>
+  <div className="vx-wait-box">{t("identityPendingNote")}</div>
+  <button type="button" className="vk-submit" onClick={refreshUser}>{t("checkStatus")}</button>
 </>:<>
   <div className="vk-heading">
     <svg viewBox="0 0 24 24" fill="none"
@@ -1520,39 +1512,37 @@ function logout(){
       <path d="M12 2L3 6v6c0 5 9 10 9 10s9-5 9-10V6z"/>
       <path d="m8 12 3 3 5-6"/>
     </svg>
-    <h2>تأیید هویت (KYC)</h2>
+    <h2>{t("kycTitle")}</h2>
   </div>
 
-  <p className="vx-identity-description">
-    برای امنیت حساب، هویت خود را تأیید کنید.
-  </p>
+  <p className="vx-identity-description">{t("verifyForSecurity")}</p>
 
   <div className="vx-kyc-benefits">
-    <div><b>♧</b><span>تأیید هویت</span></div>
-    <div><b>✓</b><span>احراز شرایط برداشت</span></div>
-    <div><b>☆</b><span>امنیت حساب</span></div>
+    <div><b>♧</b><span>{t("kyc")}</span></div>
+    <div><b>✓</b><span>{t("withdrawEligibility")}</span></div>
+    <div><b>☆</b><span>{t("securityGroup")}</span></div>
   </div>
 
   <div className="vx-rejected-box">
-    ⚠ وضعیت: {user?.kycStatus==='rejected'?'رد شده':'تأیید نشده'}
+    ⚠ {t("status")}: {user?.kycStatus==='rejected'?t("rejected"):t("unverifiedLabel")}
   </div>
 
   {user?.kycStatus==='rejected'&&
     <p className="vx-identity-description">
-      {user?.kycRejectReason||'مدارک خود را بررسی و دوباره ارسال کنید.'}
+      {user?.kycRejectReason||t("reviewDocuments")}
     </p>}
 
   <details className="vx-kyc-start">
-    <summary>{user?.kycStatus==='rejected'?'ارسال مجدد مدارک':'شروع تأیید هویت'}</summary>
+    <summary>{user?.kycStatus==='rejected'?t("resubmitDocuments"):t("startVerification")}</summary>
     <form onSubmit={submitKyc}>
 
         <div className="vk-card">
-          <h3>اطلاعات شخصی</h3>
+          <h3>{t("personalInformation")}</h3>
           <div className="vk-grid">
             <div>
-              <label>نام</label>
+              <label>{t("firstName")}</label>
               <input value={kycFirstName}
-                placeholder="نام خود را وارد کنید"
+                placeholder={t("firstName")}
                 onChange={e=>{
                   setKycFirstName(e.target.value);
                   setKycName([e.target.value,kycSurname].filter(Boolean).join(' '));
@@ -1560,9 +1550,9 @@ function logout(){
                 required maxLength={60}/>
             </div>
             <div>
-              <label>تخلص</label>
+              <label>{t("lastName")}</label>
               <input value={kycSurname}
-                placeholder="تخلص خود را وارد کنید"
+                placeholder={t("lastName")}
                 onChange={e=>{
                   setKycSurname(e.target.value);
                   setKycName([kycFirstName,e.target.value].filter(Boolean).join(' '));
@@ -1570,18 +1560,18 @@ function logout(){
                 required maxLength={60}/>
             </div>
             <div className="vk-wide">
-              <label>نام کامل مطابق سند</label>
+              <label>{t("documentFullName")}</label>
               <input value={kycName} readOnly
-                placeholder="نام کامل مطابق سند"/>
+                placeholder={t("documentFullName")}/>
             </div>
             <div className="vk-wide">
-              <label>کشور</label>
-              <input placeholder="جستجوی کشور..."
+              <label>{t("country")}</label>
+              <input placeholder={t("searchCountry")}
                 value={kycSearch}
                 onChange={e=>setKycSearch(e.target.value)}/>
               <select value={country}
                 onChange={e=>setCountry(e.target.value)} required>
-                <option value="">انتخاب کشور</option>
+                <option value="">{t("selectCountry")}</option>
                 {kycCountries.filter(c=>
                   !kycSearch||
                   (countryLabel(c.isoCode)+' '+c.name).toLowerCase()
@@ -1595,15 +1585,15 @@ function logout(){
               </select>
             </div>
             <div>
-              <label>نوع سند</label>
+              <label>{t("documentType")}</label>
               <select value={kycType}
                 onChange={e=>setKycType(e.target.value)}>
-                <option value="id">تذکره / کارت هویت</option>
-                <option value="passport">پاسپورت</option>
+                <option value="id">{t("idCard")}</option>
+                <option value="passport">{t("passport")}</option>
               </select>
             </div>
             <div>
-              <label>شماره سند</label>
+              <label>{t("documentNumber")}</label>
               <input value={documentNumber}
                 onChange={e=>setDocumentNumber(e.target.value)}
                 required maxLength={80}/>
@@ -1612,12 +1602,12 @@ function logout(){
         </div>
 
         <div className="vk-card">
-          <h3>بارگذاری مدارک</h3>
+          <h3>{t("uploadDocuments")}</h3>
           <div className="vk-uploads">
             {[
-              ['selfie','عکس سلفی',kycSelfie,setKycSelfie],
-              ['front','روی سند',kycFront,setKycFront],
-              ['back','پشت سند',kycBack,setKycBack]
+              ['selfie',t("selfie"),kycSelfie,setKycSelfie],
+              ['front',t("frontID"),kycFront,setKycFront],
+              ['back',t("backID"),kycBack,setKycBack]
             ].filter(([key])=>key!=='back'||kycType!=='passport')
             .map(([key,label,file,setFile])=>
               <label className="vk-upload" key={key}>
@@ -1628,7 +1618,7 @@ function logout(){
                     <path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/>
                   </svg>}
                 <strong>{label}</strong>
-                <small>{file?'✓ انتخاب شد':'JPG, PNG, WEBP'}</small>
+                <small>{file?("✓ "+t("selectedFile")):'JPG, PNG, WEBP'}</small>
                 <small>حداکثر 5 MB</small>
                 <input type="file"
                   accept="image/jpeg,image/png,image/webp"
@@ -1650,13 +1640,11 @@ function logout(){
             )}
           </div>
           <p className="vk-tip">
-            ⓘ تصاویر باید واضح، رنگی و بدون برش باشند.
+            ⓘ {t("clearDocuments")}
           </p>
         </div>
 
-        <button type="submit" className="vk-submit">
-          ارسال درخواست
-        </button>
+        <button type="submit" className="vk-submit">{t("submitRequest")}</button>
       </form>
   </details>
 </>}
@@ -1788,13 +1776,13 @@ function logout(){
 
     {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2><details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{t("accountGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="vx-profile-info">
         {[
-          ['اسم / First name',user?.firstName||user?.name],
-          ['تخلص / Last name',user?.surname],
-          ['کشور / Country',user?.country?countryLabel(user.country):''],
-          ['ولایت / Province',user?.province],
-          ['شماره موبایل / Mobile',user?.mobile],
-          ['ایمیل / Email',user?.email],
-          ['کد دعوت / Referral code',user?.referralCode]
+          [t("firstName"),user?.firstName||user?.name],
+          [t("lastName"),user?.surname],
+          [t("country"),user?.country?countryLabel(user.country):''],
+          [t("province"),user?.province],
+          [t("mobileNumber"),user?.mobile],
+          [t("email"),user?.email],
+          [t("referralCode"),user?.referralCode]
         ].map(([label,value])=>
           <div className="vx-profile-row" key={label}>
             <small>{label}</small>
