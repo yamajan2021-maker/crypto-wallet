@@ -1,3 +1,4 @@
+import { sendVeltrixEmail, safeNotice } from './email-template.js';
 import { supportApi } from './support.js';
 import { Country, State } from 'country-state-city';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
@@ -30,32 +31,19 @@ function emailCodeHash(env, purpose, email, code) {
 }
 
 async function sendBrevoCode(env,email,code,reset=false) {
-  const r = await fetch('https://api.brevo.com/v3/smtp/email',{
-    method:'POST',
-    headers:{
-      'api-key':env.BREVO_API_KEY,
-      'Content-Type':'application/json'
-    },
-    body:JSON.stringify({
-      sender:{
-        name:'VELTRIX WALLET',
-        email:'support@veltrixwallet.net'
-      },
-      to:[{email}],
-      subject:reset?'کد بازیابی رمز VELTRIX':'کد تأیید VELTRIX',
-      textContent:'کد شما: '+code+'\nاعتبار: ۱۰ دقیقه'
-    })
+  await sendVeltrixEmail(env,email,{
+    title:reset
+      ? 'Password Reset Verification'
+      : 'Email Verification',
+    message:reset
+      ? 'We received a request to reset your password. Use the verification code below. If you did not request this, ignore this email and secure your account.'
+      : 'Thank you for choosing VELTRIX WALLET. Use the verification code below to verify your email address.',
+    code
   });
-  if(!r.ok) {
-    const error = await r.json().catch(() => ({}));
-    console.error('Brevo HTTP:', r.status, 'Code:', error.code || 'unknown');
-    throw new Error('Email delivery failed');
-  }
 }
 
-
-async function sendFinancialNotice(env,userId,kind,amount,status){
-  try{
+async function sendFinancialNotice(env,userId,kind,amount,status) {
+  try {
     const DB=env.DB;
     const row=await DB.prepare(
       'SELECT setting_value FROM app_settings WHERE setting_key=?'
@@ -67,43 +55,67 @@ async function sendFinancialNotice(env,userId,kind,amount,status){
     const user=await findUser(DB,userId);
     if(!user?.email)return;
 
-    const label=kind==='deposit'?'واریز':'برداشت';
+    const label=kind==='deposit'?'Deposit':'Withdrawal';
 
-    const response=await fetch(
-      'https://api.brevo.com/v3/smtp/email',{
-        method:'POST',
-        headers:{
-          'api-key':env.BREVO_API_KEY,
-          'Content-Type':'application/json'
-        },
-        body:JSON.stringify({
-          sender:{
-            name:'VELTRIX WALLET',
-            email:'support@veltrixwallet.net'
-          },
-          to:[{email:user.email}],
-          subject:'VELTRIX WALLET | اعلان '+label,
-          textContent:[
-            'کاربر گرامی،',
-            'نوع درخواست: '+label,
-            'مبلغ: '+amount+' USDT',
-            'وضعیت: '+status,
-            'https://veltrixwallet.net'
-          ].join('\n')
-        }),
-        signal:AbortSignal.timeout(5000)
+    const statuses={
+      'تأیید مدیر؛ انتقال واقعی هنوز انجام نشده':
+        'Approved - Blockchain Transfer Pending',
+      'رد شد و مبلغ به موجودی داخلی برگشت':
+        'Rejected - Balance Refunded',
+      'ثبت شد؛ در انتظار بررسی':'Pending Review',
+      'رد شد':'Rejected',
+      'تأیید شد و موجودی داخلی افزایش یافت':'Approved - Balance Credited',
+      pending:'Pending',
+      approved:'Approved',
+      rejected:'Rejected',
+      completed:'Completed',
+      credited:'Credited',
+      broadcast:'Broadcast',
+      sending:'Processing',
+      failed:'Failed'
+    };
+
+    await safeNotice(env,user.email,{
+      title:label+' Notification',
+      message:'There is an update regarding your '+label.toLowerCase()+' request.',
+      details:{
+        'Transaction type':label,
+        'Amount':amount+' USDT',
+        'Status':statuses[status] || 'Updated',
+        'Time (UTC)':new Date().toISOString()
       }
-    );
-
-    if(!response.ok)
-      console.error('Notice email HTTP:',response.status);
-
+    });
   }catch{
-    console.error('Notice email failed');
+    console.error('Financial notification failed');
   }
 }
 
-function parseJSON(value, fallback = {}) {
+async function sendLoginNotice(env,req,user,method){
+  try{
+    const ua=String(req.headers.get('User-Agent')||'Unknown').slice(0,240);
+    const ip=req.headers.get('CF-Connecting-IP')||'Unknown';
+    const location=[
+      req.cf?.city,req.cf?.country
+    ].filter(Boolean).join(', ')||'Unknown';
+
+    await safeNotice(env,user.email,{
+      title:'New Account Login',
+      message:'A successful login to your account was detected. If this was not you, reset your password and contact support immediately.',
+      details:{
+        'Time (UTC)':new Date().toISOString(),
+        'Login method':method,
+        'Device / Browser':ua,
+        'IP address':ip,
+        'Approximate location':location,
+        'Location note':'IP-based location may not be accurate.'
+      }
+    });
+  }catch{
+    console.error('Login notification failed');
+  }
+}
+
+    function parseJSON(value, fallback = {}) {
   try { return JSON.parse(value || '{}'); }
   catch { return fallback; }
 }
@@ -366,7 +378,7 @@ async function requireAdmin(req, env) {
   };
 }
 
-async function handleApi(req, env) {
+async function handleApi(req, env, ctx) {
   const DB = env.DB;
   const url = new URL(req.url);
   const path = url.pathname;
@@ -375,7 +387,7 @@ async function handleApi(req, env) {
   if (path.startsWith('/api/support/') ||
       path.startsWith('/api/admin/support/')) {
     return supportApi(req, env, {
-      json, requireUser, requireAdmin, readBody
+      json, requireUser, requireAdmin, readBody, findUser
     });
   }
 
@@ -595,6 +607,14 @@ async function handleApi(req, env) {
     }
     const token=await signToken(
       {sub:u.id,role:'user',sv:0},env.JWT_SECRET,604800);
+    await safeNotice(env,email,{
+      title:'Welcome to VELTRIX WALLET',
+      message:'Your email has been verified and your account has been successfully created. Welcome to VELTRIX WALLET.',
+      details:{
+        'Account status':'Active',
+        'Time (UTC)':new Date().toISOString()
+      }
+    });
     return json({message:'ثبت‌نام موفق بود.',token,user:publicUser(u)},201);
   }
 
@@ -664,6 +684,11 @@ async function handleApi(req, env) {
     ]);
     if(result[0].meta.changes!==1)
       return json({message:'درخواست معتبر نیست.'},400);
+    await safeNotice(env,email,{
+      title:'Password Successfully Reset',
+      message:'Your password has been reset and previous sessions have been invalidated. If you did not authorize this change, contact support immediately.',
+      details:{'Time (UTC)':new Date().toISOString()}
+    });
     return json({message:'رمز عبور تغییر کرد.'});
   }
 
@@ -803,6 +828,7 @@ if (method === 'POST' && path.startsWith('/api/passkey/')) {
       sub:current.id,role:'user',sv
     },env.JWT_SECRET,604800);
 
+    ctx.waitUntil(sendLoginNotice(env,req,current,'Passkey'));
     return json({
       message:'ورود موفق بود.',
       token,user:publicUser(current)
@@ -825,11 +851,12 @@ if (method === 'POST' && path === '/api/login') {
       return json({ message: 'ایمیل یا رمز اشتباه است.' }, 401);
     }
 
-    if (user.status === 'blocked') {
+    if (['blocked','suspended'].includes(user.status)) {
       return json({ message: 'حساب شما مسدود است.' }, 403);
     }
 
     const token = await signToken({ sub: user.id, role: 'user', sv: Number(user.sessionVersion || 0) }, env.JWT_SECRET, 604800);
+    ctx.waitUntil(sendLoginNotice(env,req,user,'Password'));
     return json({ message: 'ورود موفق بود.', token, user: publicUser(user) });
   }
 
@@ -1471,7 +1498,20 @@ return json({
       }
 
       await DB.batch(statements);
-      return json({
+      await safeNotice(env,user.email,{
+      title:action==='approve'
+        ? 'Identity Verification Approved'
+        : 'Identity Verification Rejected',
+      message:action==='approve'
+        ? 'Your identity verification has been successfully approved.'
+        : 'Your identity verification was not approved. Please sign in to review your status or contact support.',
+      details:{
+        'Verification status':action==='approve'
+          ? 'Verified':'Rejected',
+        'Time (UTC)':new Date().toISOString()
+      }
+    });
+    return json({
         message: action === 'approve' ? 'احراز هویت تأیید شد.' : 'درخواست رد شد.'
       });
     }
@@ -1493,7 +1533,12 @@ return json({
       const passwordHash = await bcrypt.hash(newPassword, 12);
       await DB.prepare('UPDATE users SET password_hash=?, extra_json=? WHERE id=?')
         .bind(passwordHash, JSON.stringify(extra), userId).run();
-      return json({ message: 'رمز جدید ثبت شد و نشست‌های قبلی کاربر باطل شدند.' });
+      await safeNotice(env,user.email,{
+      title:'Account Password Changed',
+      message:'Your password has been changed by an administrator. Previous sessions have been invalidated. Contact support if you did not authorize this action.',
+      details:{'Time (UTC)':new Date().toISOString()}
+    });
+    return json({ message: 'رمز جدید ثبت شد و نشست‌های قبلی کاربر باطل شدند.' });
     }
 
     let statusMatch = path.match(/^\/api\/admin\/users\/([^/]+)\/status$/);
@@ -1511,7 +1556,19 @@ return json({
 
       user.status = status;
       await saveUser(DB, user);
-      return json({ message: 'وضعیت کاربر تغییر کرد.' });
+      await safeNotice(env,user.email,{
+      title:status==='active'
+        ? 'Account Reactivated':'Account Suspended',
+      message:status==='active'
+        ? 'Your account has been reactivated.'
+        : 'Your account has been suspended. Please contact support for assistance.',
+      details:{
+        'Account status':status==='active'
+          ? 'Active':'Suspended',
+        'Time (UTC)':new Date().toISOString()
+      }
+    });
+    return json({ message: 'وضعیت کاربر تغییر کرد.' });
     }
 
     if (method === 'POST' && path === '/api/admin/missions') {
@@ -1807,7 +1864,7 @@ return json({
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS });
     }
@@ -1834,7 +1891,7 @@ if (req.method === 'POST' &&
     return json({message:'درخواست بیش از حد؛ کمی صبر کنید.'},429);
   }
 }
-return await handleApi(req, env);
+return await handleApi(req, env, ctx);
       }
 
       return await env.ASSETS.fetch(req);

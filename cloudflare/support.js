@@ -1,5 +1,6 @@
+import { safeNotice } from './email-template.js';
 export async function supportApi(req, env, ctx) {
-  const {json, requireUser, requireAdmin, readBody} = ctx;
+  const {json, requireUser, requireAdmin, readBody, findUser} = ctx;
   const DB = env.DB;
   const path = new URL(req.url).pathname;
   const method = req.method;
@@ -71,6 +72,12 @@ export async function supportApi(req, env, ctx) {
         VALUES (?,?,'user',?,?)
       `).bind(messageId,ticketId,message,timestamp)
     ]);
+
+    await safeNotice(env,auth.user.email,{
+      title:'Support Ticket Received',
+      message:'Your support request has been received. Our support team will review your request.',
+      details:{'Ticket ID':ticketId}
+    });
 
     return json({
       message:'Ticket created',
@@ -158,6 +165,21 @@ export async function supportApi(req, env, ctx) {
 
     if (result[0].meta.changes !== 1) {
       return json({message:'Ticket unavailable'},409);
+    }
+
+    if(admin){
+      try{
+        const customer=await findUser(DB,ticket.user_id);
+        if(customer?.email){
+          await safeNotice(env,customer.email,{
+            title:'New Support Reply',
+            message:'Our support team has replied to your ticket. Sign in to your account to read the response.',
+            details:{'Ticket ID':ticketId}
+          });
+        }
+      }catch{
+        console.error('Support notification failed');
+      }
     }
 
     return json({message:'Message sent'},201);
