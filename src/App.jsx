@@ -63,6 +63,120 @@ function makeVeltrixAvatar(i){
 
 
 
+
+function VeltrixHeader({user,token,language,siteSettings,profilePhoto,setPage}){
+  const [info,setInfo]=useState(null);
+  const [opened,setOpened]=useState(false);
+  const [failed,setFailed]=useState(false);
+  const key='veltrix-notices-read:'+user?.id;
+  const [read,setRead]=useState([]);
+
+  useEffect(()=>{
+    setInfo(null);
+    setOpened(false);
+    try{
+      setRead(JSON.parse(localStorage.getItem(key)||'[]'));
+    }catch{setRead([]);}
+    if(!token)return;
+    let active=true;
+    async function load(){
+      try{
+        const d=await request('/dashboard-notices',token);
+        if(active){setInfo(d);setFailed(false);}
+      }catch{
+        if(active)setFailed(true);
+      }
+    }
+    load();
+    const timer=setInterval(load,30000);
+    return ()=>{active=false;clearInterval(timer);};
+  },[token,key]);
+
+  const clean=v=>{
+    const n=String(v||'').trim();
+    return n.includes('@')?'':n;
+  };
+
+  const displayName=clean(info?.verifiedName)||
+    [clean(user?.firstName),clean(user?.surname)].filter(Boolean).join(' ')||
+    clean(user?.name)||(language==='fa'?'حساب کاربری':'My account');
+
+  const notices=info?.notices||[];
+  const unread=notices.filter(n=>!read.includes(n.id)).length;
+  const verified=user?.kycStatus==='verified';
+
+  function markRead(){
+    const ids=[...new Set([...read,...notices.map(n=>n.id)])].slice(-500);
+    setRead(ids);
+    try{localStorage.setItem(key,JSON.stringify(ids));}catch{}
+  }
+
+  return <header className="vh-header">
+    <div className="vh-brand">
+      <div className="vh-logo">
+        {siteSettings.siteLogo?
+          <img src={siteSettings.siteLogo} alt="VELTRIX"/>:
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M16 12L33 22L50 5L67 22L84 12L76 35H24Z" fill="currentColor"/>
+            <path d="M12 42H34L50 75L66 42H88L50 98Z" fill="currentColor"/>
+          </svg>}
+      </div>
+      <strong>{siteSettings.siteName||'VELTRIX WALLET'}</strong>
+      <small>ASSET SECURITY, FINANCIAL FREEDOM</small>
+    </div>
+
+    <div className="vh-profile">
+      <button className="vh-avatar" type="button"
+        aria-label="Profile" onClick={()=>setPage('تنظیمات')}>
+        {profilePhoto&&!profilePhoto.startsWith('avatar:')?
+          <img src={profilePhoto} alt="Profile"/>:
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <circle cx="12" cy="8" r="4"/>
+            <path d="M4 22v-3a8 8 0 0 1 16 0v3"/>
+          </svg>}
+      </button>
+
+      <div className="vh-person">
+        <strong>{displayName}</strong>
+        <span className={verified?'vh-verified':'vh-unverified'}>
+          {verified?'✓ Verified':
+            user?.kycStatus==='pending'?'◷ Pending':
+            user?.kycStatus==='rejected'?'Rejected':'Not verified'}
+        </span>
+      </div>
+
+      <button className="vh-bell" type="button"
+        aria-label="Notifications"
+        aria-expanded={opened}
+        onClick={()=>setOpened(v=>!v)}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/>
+        </svg>
+        {unread>0&&<b>{unread>99?'99+':unread}</b>}
+      </button>
+    </div>
+
+    {opened&&<section className="vh-notices">
+      <div className="vh-notice-title">
+        <strong>{language==='fa'?'اعلان‌ها':'Notifications'}</strong>
+        <button onClick={markRead}>
+          {language==='fa'?'خواندن همه':'Mark all read'}
+        </button>
+      </div>
+      {failed&&<p>Unable to refresh notifications</p>}
+      {!info&&!failed&&<p>Loading...</p>}
+      {info&&!notices.length&&<p>
+        {language==='fa'?'اعلان جدیدی وجود ندارد.':'No notifications'}
+      </p>}
+      {notices.map(n=><div key={n.id}
+        className={'vh-notice '+(!read.includes(n.id)?'vh-new':'')}>
+        <strong>{language==='fa'?n.fa:n.en}</strong>
+        <small>{n.date?new Date(n.date).toLocaleString():''}</small>
+      </div>)}
+    </section>}
+  </header>;
+}
+
 function VxNotificationSwitch({token,kind,label}){
   const [enabled,setEnabled]=useState(false);
   const [loading,setLoading]=useState(true);
@@ -913,400 +1027,17 @@ function logout(){
   if(adminToken)return <main className="app dashboard admin-dashboard" dir={pageDirection}>
 
 
-    <header className="topbar">
-      <strong>پنل مدیریت VELTRIX WALLET</strong>
-      <button className="logout" onClick={async()=>{
-        try {
-          await request('/admin/logout',adminToken,{method:'POST'});
-          setAdminToken('');
-          setGateToken('');
-          setAdminUsers([]);
-          setStats(null);
-          setMessage('خروج مدیر موفق بود.');
-        } catch(e) {
-          setMessage('خروج انجام نشد: '+e.message);
-        }
-      }}>خروج مدیر</button>
-    </header>
-    <section className="balance-card">
-      <p>مدیریت صرافی</p>
-      <h1>{stats?.totalUsers??adminUsers.length}</h1>
-      <p>تعداد کاربران</p>
-      <button className="submit" onClick={enterAdmin}>تازه‌سازی اطلاعات</button>
-    </section>
-    <section className="panel">
-      <h2>تنظیمات ظاهری سایت</h2>
-      <label>نام سایت</label>
-      <input value={siteSettings.siteName||""} onChange={e=>setSiteSettings(v=>({...v,siteName:e.target.value}))}/>
-      <label>عنوان اصلی</label>
-      <input value={siteSettings.siteTitle||""} onChange={e=>setSiteSettings(v=>({...v,siteTitle:e.target.value}))}/>
-      <label>توضیحات سایت</label>
-      <textarea value={siteSettings.siteDescription||""} onChange={e=>setSiteSettings(v=>({...v,siteDescription:e.target.value}))}/>
-      <label>لینک تصویر لوگو</label>
-      <input value={siteSettings.siteLogo||""} onChange={e=>setSiteSettings(v=>({...v,siteLogo:e.target.value}))}/>
-      <label>رنگ اصلی</label>
-      <input type="color" value={siteSettings.primaryColor||"#c6a84b"} onChange={e=>setSiteSettings(v=>({...v,primaryColor:e.target.value}))}/>
-      <label>حالت نمایش</label>
-      <select value={siteSettings.theme||"dark"} onChange={e=>setSiteSettings(v=>({...v,theme:e.target.value}))}>
-        <option value="dark">شب</option>
-        <option value="light">روز</option>
-        <option value="auto">خودکار</option>
-      </select>
-      <label>اندازه فونت</label>
-      <input type="number" min="12" max="24" value={siteSettings.fontSize||16} onChange={e=>setSiteSettings(v=>({...v,fontSize:Number(e.target.value)}))}/>
-      <button className="submit" onClick={async()=>{
-        try{
-          const r=await request("/admin/settings",adminToken,{method:"PATCH",body:JSON.stringify(siteSettings)});
-          setSiteSettings(v=>({...v,...(r.settings||{})}));
-          setMessage(r.message||"تنظیمات ذخیره شد.");
-        }catch(e){setMessage(e.message);}
-      }}>ذخیره تنظیمات سایت</button>
-    </section>
-
-    <section className="panel">
-      <h2>مدیریت منوی سایت</h2>
-      <p>ترتیب نمایش گزینه‌ها را تنظیم کن یا گزینه‌های موجود را اضافه و حذف کن.</p>
-      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map((item,index)=><div className="coin" key={item}>
-        <strong>{item}</strong>
-        <select value={siteSettings.menuIcons?.[item]||"📌"} onChange={e=>setSiteSettings(v=>({...v,menuIcons:{...(v.menuIcons||{}),[item]:e.target.value}}))}>
-          {["🏠","👛","💸","👥","🎯","📜","🛡️","⚙️","💱","🔔","📊","⭐","📩","🌐","📌"].map(icon=><option key={icon} value={icon}>{icon}</option>)}
-        </select>
-        <div>
-          <button type="button" disabled={index===0} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index-1],a[index]]=[a[index],a[index-1]];return {...v,menuItems:a};})}>↑</button>
-          <button type="button" disabled={index===((siteSettings.menuItems?.length||8)-1)} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index+1],a[index]]=[a[index],a[index+1]];return {...v,menuItems:a};})}>↓</button>
-          <button type="button" onClick={()=>setSiteSettings(v=>({...v,menuItems:(v.menuItems?.length?[...v.menuItems]:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter((_,i)=>i!==index)}))}>حذف</button>
-        </div>
-      </div>)}
-      <select id="add-site-menu-item" defaultValue="">
-        <option value="">افزودن گزینه موجود...</option>
-        {['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'].filter(x=>!(siteSettings.menuItems||[]).includes(x)).map(x=><option key={x} value={x}>{x}</option>)}
-      </select>
-      <button type="button" onClick={()=>{const el=document.getElementById('add-site-menu-item');if(el?.value){setSiteSettings(v=>({...v,menuItems:[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']),el.value]}));el.value='';}}}>افزودن گزینه</button>
-      <button className="submit" onClick={async()=>{try{const r=await request('/admin/settings',adminToken,{method:'PATCH',body:JSON.stringify({menuItems:siteSettings.menuItems||['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'],menuIcons:siteSettings.menuIcons||{}})});setMessage(r.message||'منو ذخیره شد.');}catch(e){setMessage(e.message);}}}>ذخیره منو</button>
-    </section>
-<section className="panel">
-      <h2>کاربران</h2>
-      {adminUsers.map(u=><div className="coin" key={u.id}>
-        <div>
-          <button type="button"
-            onClick={()=>setAdminSelectedUser(v=>v===u.id?null:u.id)}>
-            {u.name} {u.surname||''} — جزئیات
-          </button>
-          <small>{u.email}</small>
-          <small>شناسه: {u.id}</small>
-        </div>
-        {adminSelectedUser===u.id&&
-          <div className="vx-user-details">
-            {[
-              ['اسم',u.firstName||u.name],
-              ['تخلص',u.surname],
-              ['کشور',countryLabel(u.country)],
-              ['ولایت',u.province],
-              ['شماره موبایل',u.mobile],
-              ['تأیید موبایل','تأیید نشده'],
-              ['ایمیل',u.email],
-              ['کد دعوت',u.referralCode],
-              ['شناسه معرف',u.referredBy],
-              ['دعوت‌شدگان',adminUsers.filter(x=>x.referredBy===u.id).length],
-              ['تاریخ ثبت‌نام',u.createdAt],
-              ['احراز هویت',u.kycStatus],
-              ['وضعیت حساب',u.status],
-              ['موجودی',(u.balance||0)+' USDT']
-            ].map(([label,value])=>
-              <div className="vx-user-detail" key={label}>
-                <small>{label}</small>
-                <strong>{value??'ثبت نشده'}</strong>
-              </div>
-            )}
-          </div>
-        }
-        <div className="coin-right"><small>{u.kycStatus}</small><small>{u.balance||0} USDT</small></div>
-        <input type="text" inputMode="decimal" placeholder="مبلغ شارژ آزمایشی USDT" value={adminCreditAmounts[u.id]||''} onChange={e=>setAdminCreditAmounts(v=>({...v,[u.id]:e.target.value}))}/>
-        <button onClick={()=>{
-          const raw=String(adminCreditAmounts[u.id]||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(',','.');
-          const amount=Number(raw);
-          if(!Number.isFinite(amount)||amount<=0||amount>1000){setMessage('مبلغ باید بیشتر از صفر و حداکثر ۱۰۰۰ USDT باشد.');return;}
-          setAdminCreditConfirm({userId:u.id,amount});
-          setMessage('مبلغ بررسی شد. برای ثبت، تأیید شارژ را بزن.');
-        }}>بررسی مبلغ</button>
-        {adminCreditConfirm?.userId===u.id&&<div className="panel">
-          <p>تأیید شارژ آزمایشی {adminCreditConfirm.amount} USDT برای {u.name}؟</p>
-          <button onClick={async()=>{
-            try{
-              const requestId='credit_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
-              const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/test-credit',adminToken,{method:'POST',body:JSON.stringify({amount:adminCreditConfirm.amount,requestId})});
-              await loadAdmin(adminToken);
-              setAdminCreditAmounts(v=>({...v,[u.id]:''}));
-              setAdminCreditConfirm(null);
-              setMessage(r.message||'شارژ آزمایشی ثبت شد.');
-            }catch(e){setMessage(e.message);}
-          }}>تأیید شارژ</button>
-          <button onClick={()=>setAdminCreditConfirm(null)}>لغو</button>
-        </div>}
-        <input type="password" autoComplete="new-password" minLength="8" placeholder="رمز جدید، حداقل ۸ حرف" value={adminResetPasswords[u.id]||''} onChange={e=>setAdminResetPasswords(v=>({...v,[u.id]:e.target.value}))}/>
-        <button onClick={async()=>{const pw=adminResetPasswords[u.id]||'';if(pw.length<8){setMessage('رمز جدید باید حداقل ۸ حرف باشد.');return;}if(!window.confirm('رمز این کاربر تغییر کند؟ نشست‌های قبلی او باطل می‌شود.'))return;try{const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/password',adminToken,{method:'POST',body:JSON.stringify({newPassword:pw})});setMessage(r.message||'رمز تغییر کرد.');setAdminResetPasswords(v=>({...v,[u.id]:''}));}catch(e){setMessage(e.message);}}}>تعیین رمز جدید</button>
-        <button onClick={()=>adminAction('/admin/users/'+u.id+'/status',{status:u.status==='blocked'?'active':'blocked'})}>
-          {u.status==='blocked'?'فعال‌سازی':'مسدودکردن'}
-        </button>
-      </div>)}
-    </section>
-    <section className="panel">
-      <h2>درخواست‌های احراز هویت</h2>
-      {adminKyc.map(k=><div className="coin" key={k.id}>
-        <div>
-          <strong>{k.fullName}</strong>
-          <small>{k.country} • {k.documentNumber}</small>
-          {[['selfie','عکس سلفی'],['documentFront','روی مدرک'],['documentBack','پشت مدرک']].map(([kind,label])=><div key={kind}>
-            <button type="button" disabled={!k.photos?.[kind]} onClick={()=>showKycPhoto(k.id,kind)}>{label} — {k.photos?.[kind]?'نمایش عکس':'عکس موجود نیست'}</button>
-            {adminKycPhotos[k.id+':'+kind]&&<img src={adminKycPhotos[k.id+':'+kind]} alt={label} style={{display:'block',width:'100%',maxWidth:'280px',height:'auto',marginTop:'8px',borderRadius:'10px'}}/>}
-          </div>)}
-        </div>
-        {k.status==='pending'&&<>
-          <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'approve'})}>تأیید</button>
-          <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'reject'})}>رد</button>
-        </>}
-        {k.status!=='pending'&&<small>وضعیت: {k.status}</small>}
-      </div>)}
-    </section>
-    <section className="panel">
-      <h2>ساخت مأموریت جدید</h2>
-      <form onSubmit={createMission}>
-        <label>عنوان مأموریت</label>
-        <input value={missionTitle} onChange={e=>setMissionTitle(e.target.value)} required/>
-        <label>توضیحات</label>
-        <input value={missionDescription} onChange={e=>setMissionDescription(e.target.value)}/>
-        <label>لینک ویدیو</label>
-        <input value={missionVideo} onChange={e=>setMissionVideo(e.target.value)}/>
-        <label>پاداش USDT</label>
-        <input type="number" value={missionReward} onChange={e=>setMissionReward(e.target.value)} required/>
-        <label>مدت ویدیو به ثانیه</label>
-        <input type="number" value={missionDuration} onChange={e=>setMissionDuration(e.target.value)} required/>
-        <button className="submit">ساخت مأموریت</button>
-      </form>
-    </section>
-    <section className="panel">
-      <h2>درخواست‌های واریز</h2>
-      <p>تعداد درخواست‌ها: {adminDeposits.length} | در انتظار بررسی: {adminDeposits.filter(d=>d.status==='pending').length}</p>
-      {adminDeposits.length===0 && <p>درخواستی برای واریز ثبت نشده است.</p>}
-      {adminDeposits.map(d=><div className="coin" key={d.id}>
-        <div>
-          <strong>{d.amount} USDT</strong>
-          <small>روش: {d.method} • شبکه: {d.network}</small>
-          <small>شماره پیگیری: {d.reference}</small>
-          <small>شناسه کاربر: {d.userId}</small>
-          <small>وضعیت: {d.status}</small>
-        </div>
-        {d.status==='pending' && <>
-          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'approve'})}>تأیید و افزودن به موجودی</button>
-          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'reject'})}>رد درخواست</button>
-        </>}
-      </div>)}
-    </section>
-
-    <section className="panel">
-      <h2>درخواست‌های برداشت</h2>
-      {adminWithdrawals.map(w=><div className="coin" key={w.id}>
-        <div>
-          <strong>{w.amount} USDT</strong>
-          <small>{w.network} • {w.address}</small>
-          <small>وضعیت: {{pending:'در انتظار بررسی',approved:'تأیید شده؛ پرداخت نشده',sending:'در حال ارسال',broadcast:'ارسال‌شده به شبکه',completed:'پرداخت تکمیل شد',rejected:'رد شده',unknown:'وضعیت نامشخص؛ نیازمند بررسی'}[w.status] || w.status}</small>
-          {w.txid && <>
-            <small style={{wordBreak:'break-all'}}>TXID: {w.txid}</small>
-            <small><a href={'https://tronscan.org/#/transaction/'+encodeURIComponent(w.txid)} target="_blank" rel="noopener noreferrer">مشاهده تراکنش در TronScan</a></small>
-          </>}
-        </div>
-        {w.status==='pending'&&<>
-          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'approve'})}>تأیید</button>
-          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'reject'})}>رد</button>
-        </>}
-      </div>)}
-    </section>
-    <p>{message}</p>
-  </main>;  if(!token)return <main className={"app theme-"+userTheme} dir={pageDirection}>
-    <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <span className="veltrix-crown">♛</span><b>V</b></>}</div>
-    <h1>{siteSettings.siteName||"VELTRIX WALLET"}</h1>
-    <p className="veltrix-slogan">ASSET SECURITY, FINANCIAL FREEDOM.</p>
-    <div className="auth-preferences"><button type="button" className="theme-toggle" onClick={()=>setUserTheme(userTheme==='dark'?'light':'dark')} title={userTheme==='dark'?'Light mode':'Dark mode'}>{userTheme==='dark'?'🌙':'☀️'}</button></div>
-    <p className="subtitle">{({en:"Your Digital Wallet",fa:"کیف پول دیجیتال شما",ps:"ستاسو ډیجیټل بټوه",ar:"محفظتك الرقمية",ur:"آپ کا ڈیجیٹل والٹ",tr:"Dijital Cüzdanınız",ru:"Ваш цифровой кошелёк",zh:"您的数字钱包"})[language]}</p>
-    {adminStep>0?<section className="auth">
-      <h2>{adminStep===1?'مرحله اول مدیریت':'مرحله دوم مدیریت'}</h2>
-      <form onSubmit={auth}>
-        {adminStep===1?<>
-          <label>رمز اول مدیر</label>
-          <input type="password" name="admin-gate-pass-local" autoComplete="off" value={gatePassword} onChange={e=>setGatePassword(e.target.value)} required/>
-          <button className="submit" disabled={busy}>ادامه</button>
-        </>:<>
-          <label>ایمیل مدیر</label>
-          <input type="email" value={adminEmail} onChange={e=>setAdminEmail(e.target.value)} required/>
-          <label>رمز اصلی مدیر</label>
-          <input type="password" value={adminPassword} onChange={e=>setAdminPassword(e.target.value)} required/>
-          <button className="submit" disabled={busy}>ورود مدیر</button>
-        </>}
-      </form>
-      <button className="logout" onClick={()=>setAdminStep(0)}>بازگشت</button>
-    </section>:<section className="auth">
-      {forgotStep===0 ? <>
-        <div className="tabs">
-          <button onClick={()=>{setMode('register');setRegisterStep(0);setRegisterCode('');setMessage('');}}>{at(0)}</button>
-          <button onClick={()=>{setMode('login');setRegisterStep(0);setRegisterCode('');setMessage('');}}>{at(1)}</button>
-        </div>
-        <h2>{mode==='register'?at(2):at(3)}</h2>
-        {mode==='register'&&registerStep===1 ? <>
-          <form onSubmit={verifyRegistration}>
-            <label>{t("emailResetCode")}</label>
-            <input inputMode="numeric" autoComplete="one-time-code" maxLength="6" value={registerCode} onChange={e=>setRegisterCode(e.target.value.replace(/\D/g,'').slice(0,6))} required/>
-            <button className="submit" disabled={busy||registerCode.length!==6}>{busy?at(13):at(14)}</button>
-          </form>
-          <button type="button" className="logout" onClick={()=>{setRegisterStep(0);setRegisterCode('');setMessage('');}}>{t("editRegistration")}</button>
-        </> : <form onSubmit={auth}>
-          {mode==='register'&&<>
-            <label>{at(4)}</label>
-            <input value={name} onChange={e=>setName(e.target.value)} required/>
-            <label>تخلص / Last name</label>
-            <input value={surname}
-              onChange={e=>setSurname(e.target.value)}
-              maxLength={80} required/>
-
-            <label>کشور / Country</label>
-            {!geoData&&<small>{
-                geoError?
-                'خطا در بارگذاری کشورها؛ صفحه را تازه‌سازی کنید.':
-                'در حال بارگذاری کشورها...'
-              }</small>}
-              <select value={registerCountry} disabled={!geoData} required
-              onChange={e=>{
-                setRegisterCountry(e.target.value);
-                setProvince('');
-                setMobile('');
-              }}>
-              <option value="">انتخاب کشور</option>
-              {registrationCountries.map(c=>
-                <option key={c.isoCode} value={c.isoCode}>
-                  {c.flag} {countryLabel(c.isoCode)}
-                </option>
-              )}
-            </select>
-
-            <label>ولایت / Province</label>
-            {registrationStates.length>0?
-              <select value={province} required
-                onChange={e=>setProvince(e.target.value)}>
-                <option value="">انتخاب ولایت</option>
-                {registrationStates.map(st=>
-                  <option key={st.isoCode} value={st.name}>
-                    {st.name}
-                  </option>
-                )}
-              </select>:
-              <input value={province}
-                disabled={!registerCountry}
-                onChange={e=>setProvince(e.target.value)}
-                placeholder="ولایت یا منطقه"
-                maxLength={120} required/>
-            }
-
-            <label>شماره موبایل / Mobile</label>
-            <div className="vx-phone" dir="ltr">
-              <span>{dialCode(registerCountry)}</span>
-              <input type="tel"
-                inputMode="tel"
-                autoComplete="tel-national"
-                value={mobile}
-                disabled={!registerCountry}
-                onChange={e=>setMobile(e.target.value)}
-                placeholder="Mobile number"
-                maxLength={20} required/>
-            </div>
-
-            <label>{at(5)}</label>
-            <input value={refCode} onChange={e=>setRefCode(e.target.value)}/>
-          </>}
-          <label>{at(6)}</label>
-          <input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/>
-          <label>{at(7)}</label>
-          <input type="password" minLength="8" value={password} onChange={e=>setPassword(e.target.value)} required/>
-          <button className="submit" disabled={busy}>{busy?at(8):mode==='register'?at(9):at(10)}</button>
-        </form>}
-        {mode==='login'&&<button type="button" className="vs-action" disabled={busy} onClick={biometricLogin}>{language==='fa'?'ورود بیومتریک':'Sign in with Passkey'}</button>}
-{mode==='login'&&<button type="button" className="logout forgot-password" onClick={()=>{setForgotStep(1);setMessage('');}}>{t("forgotPasswordButton")}</button>}
-      </> : forgotStep===1 ? <>
-        <h2>{t("forgotPasswordTitle")}</h2>
-        <form onSubmit={sendResetCode}>
-          <label>{t("registeredEmail")}</label>
-          <input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/>
-          <button className="submit" disabled={busy}>{busy?t('sendingCode'):t('sendResetCode')}</button>
-        </form>
-        <button type="button" className="logout" onClick={()=>setForgotStep(0)}>{t("backToLogin")}</button>
-      </> : <>
-        <h2>{t("resetPasswordTitle")}</h2>
-        <form onSubmit={submitPasswordReset}>
-          <label>{t("emailResetCode")}</label>
-          <input inputMode="numeric" maxLength="6" value={resetCode} onChange={e=>setResetCode(e.target.value.replace(/\D/g,'').slice(0,6))} required/>
-          <label>{t("newPassword")}</label>
-          <input type="password" minLength="8" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/>
-          <button className="submit" disabled={busy}>{busy?t('pleaseWait'):t('changePassword')}</button>
-        </form>
-        <button type="button" className="logout" onClick={()=>{setForgotStep(1);setResetCode('');setMessage('');}}>{t("requestNewCode")}</button>
-      </>}
-
-    </section>}
-    <p>{message}</p>
-  </main>;
-
-  return <main className={"app dashboard theme-"+userTheme} dir={pageDirection}
-    onTouchStart={e=>
-
-{
-      if(window.scrollY<=2 && !e.target.closest('.bottom-nav')){
-        touchStartY.current=e.touches[0].clientY;
-      }else{
-        touchStartY.current=null;
-      }
-    }}
-    onTouchEnd={e=>{
-      if(touchStartY.current!==null){
-        const distance=e.changedTouches[0].clientY-touchStartY.current;
-        if(distance>90 && window.scrollY<=2) refreshUser();
-      }
-      touchStartY.current=null;
-    }}
-    style={{'--site-primary':siteSettings.primaryColor||'#c6a84b',fontFamily:siteSettings.fontFamily==='system'?'Arial,Tahoma,sans-serif':siteSettings.fontFamily,fontSize:(Number(siteSettings.fontSize)||16)+'px',background:siteSettings.theme==='light'?'#f5f5f5':undefined,color:siteSettings.theme==='light'?'#222':undefined}}>
-    <nav className="bottom-nav" dir={["fa","ps","ar","ur"].includes(language)?"rtl":"ltr"}>
-      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter(p=>p!=='برداشت').map(p=>
-        <button key={p} className={page===p?"active":""} onClick={()=>setPage(p)}><span className="nav-icon">
-<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{__html: ({"خانه": "<path d=\"m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z\"/><path d=\"M9 21v-8h6v8\"/>", "کیف پول": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"15\" rx=\"3\"/><path d=\"M21 10h-6a2.5 2.5 0 0 0 0 5h6M16 12.5h.01\"/>", "معامله": "<path d=\"M3 3v18h18M6 15l5-6 4 4 6-8M16 5h5v5\"/>", "برداشت": "<path d=\"M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6\"/>", "دعوت دوستان": "<circle cx=\"9\" cy=\"7\" r=\"3\"/><path d=\"M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6M19 14a5 5 0 0 1 3 5v2\"/>", "مأموریت‌ها": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"5\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/>", "تاریخچه": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l4 2\"/>", "تأیید هویت": "<path d=\"M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7zM8 12l3 3 5-6\"/>", "تنظیمات": "<path d=\"m10 2 4 0 1 3 3 1 3 3-2 3 2 3-3 3-3 1-1 3h-4l-1-3-3-1-3-3 2-3-2-3 3-3 3-1z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>"})[p] || '<circle cx="12" cy="12" r="8"/>'}} />
-</span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
-      )}
-    </nav>
-    <header className="topbar">
-      <div className="brand">
-        <span className="logo">{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <span className="veltrix-crown">♛</span><b>V</b></>}</span>
-        <div className="veltrix-brand-copy"><strong>{siteSettings.siteName||"VELTRIX WALLET"}</strong><small>ASSET SECURITY, FINANCIAL FREEDOM.</small></div>
-        <button type="button" className="theme-toggle" onClick={toggleUserTheme} title={userTheme==='dark'?'حالت روشن':'حالت تاریک'}>{userTheme==='dark'?'🌙':'☀️'}</button>
-      </div>
-      <div className="topbar-actions">
-        <div className="avatar-box">
-          <label className="topbar-avatar-picker" title="انتخاب عکس پروفایل">
-            <span className="topbar-avatar">
-              {profilePhoto?.startsWith('avatar:')?
-                (user?.name||email||"V").slice(0,1).toUpperCase():
-                profilePhoto?
-                  <img src={profilePhoto} alt="عکس پروفایل"/>:
-                  (user?.name||email||"V").slice(0,1).toUpperCase()
-              }
-            </span>
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleTopAvatarChange}/>
-          </label>
-              </div>
-      </div>
-    </header>
-    <div className="welcome">
-      {t("welcome")}، {user?.name||email}
-      {user?.kycStatus==='verified'?<span className="verified-status">✓ {t("verifiedLabel")}</span>:<span className="not-verified-status">{t("unverifiedLabel")}</span>}
-    </div>
+    <VeltrixHeader
+      user={user}
+      token={token}
+      language={language}
+      siteSettings={siteSettings}
+      profilePhoto={profilePhoto}
+      setPage={setPage}
+    />
 
     {page==='خانه'&&<>
-      <section className="balance-card">
+      <section className="balance-card vh-balance">
         <p>{t("totalBalance")}</p>
         <h1>{shownBalance(wallet?.balance??user?.balance??0)} USDT</h1>
         <span className="gain">{t("internalBalance")}</span>
