@@ -1147,8 +1147,35 @@ function logout(){
     </>}
 
     {page==='کیف پول'&&<section className="panel">
-      <h2>{t("internalWallet")}</h2>
-      <h1>{shownBalance(wallet?.balance??0)} USDT</h1>
+      <div className="vx-wallet-card">
+        <div className="vx-wallet-brand">
+          <span>VELTRIX WALLET</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <rect x="3" y="5" width="18" height="15" rx="3"/>
+            <path d="M3 9h18M16 14h2"/>
+          </svg>
+        </div>
+        <div className="vx-wallet-total">
+          <small>{({fa:"موجودی داخلی",en:"Internal Balance",ps:"داخلي موجودي",ar:"الرصيد الداخلي",ur:"اندرونی بیلنس",tr:"Dahili Bakiye",ru:"Внутренний баланс",zh:"内部余额"})[language]}</small>
+          <h1>{shownBalance(wallet?.balance??0)} <span>USDT</span></h1>
+        </div>
+        <div className="vx-wallet-actions">
+          <button type="button" className="vx-wallet-deposit"
+            onClick={()=>document.getElementById('vx-deposit-area')?.scrollIntoView({behavior:'smooth',block:'start'})}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 3v12M7 10l5 5 5-5M4 17v4h16v-4"/>
+            </svg>
+            <span>{({fa:"واریز",en:"Deposit",ps:"زیرمه",ar:"إيداع",ur:"جمع",tr:"Yatır",ru:"Пополнить",zh:"充值"})[language]}</span>
+          </button>
+          <button type="button" className="vx-wallet-withdraw"
+            onClick={()=>setPage('برداشت')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 16V3M7 8l5-5 5 5M4 17v4h16v-4"/>
+            </svg>
+            <span>{VELTRIX_MENU_LABELS[language]?.['برداشت']||'Withdraw'}</span>
+          </button>
+        </div>
+      </div>
       <p className="notice">{t("internalNotice")}</p>
       <h2>{t("myAssets")}</h2>
       {['USDT','BTC','ETH','SOL'].map(coin=>{
@@ -1170,7 +1197,7 @@ function logout(){
         <button type="button" onClick={copyReceiveAddress}>کپی آدرس</button>
       </div>}
       <p className="notice">تا فعال‌شدن تأیید بلاکچین و ثبت خودکار واریز، هیچ پول واقعی ارسال نکنید.</p>
-      <h2>{t("depositRequest")}</h2>
+      <h2 id="vx-deposit-area">{t("depositRequest")}</h2>
       <p className="notice">{t("depositNotice")}</p>
       <form onSubmit={submitDeposit}>
         <label>{t("amountUSDT")}</label>
