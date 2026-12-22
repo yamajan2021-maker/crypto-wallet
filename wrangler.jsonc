@@ -27,5 +27,11 @@
         "period": 60
       }
     }
+  ],
+  "r2_buckets": [
+    {
+      "binding": "KYC_STORAGE",
+      "bucket_name": "veltrix-kyc-private"
+    }
   ]
 }

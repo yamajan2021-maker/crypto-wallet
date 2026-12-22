@@ -868,41 +868,160 @@ if (method === 'POST' && path === '/api/login') {
     });
   }
 
+  if (method === 'GET' && /^\/api\/admin\/kyc\/[^/]+\/photo\/(selfie|documentFront|documentBack)$/.test(path)) {
+    const auth=await requireAdmin(req,env);
+    if(auth.error)return auth.error;
+    const parts=path.split('/');
+    const submissionId=parts[4];
+    const kind=parts[6];
+
+    const row=await DB.prepare(
+      'SELECT data_json FROM kyc_submissions WHERE id=?'
+    ).bind(submissionId).first();
+
+    if(!row)return json({message:'مدرک یافت نشد.'},404);
+
+    const submission=JSON.parse(row.data_json);
+    const key=submission.photos?.[kind];
+    if(!key)return json({message:'تصویر موجود نیست.'},404);
+
+    const object=await env.KYC_STORAGE.get(key);
+    if(!object)return json({message:'تصویر موجود نیست.'},404);
+
+    return new Response(object.body,{
+      headers:{
+        'Content-Type':object.httpMetadata?.contentType||'application/octet-stream',
+        'Cache-Control':'private, no-store',
+        'X-Content-Type-Options':'nosniff',
+        'Content-Security-Policy':"default-src 'none'; sandbox"
+      }
+    });
+  }
+
   if (method === 'POST' && path === '/api/kyc') {
-    const auth = await requireUser(req, env);
-    if (auth.error) return auth.error;
-    const body = await readBody(req);
-    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+    const auth=await requireUser(req,env);
+    if(auth.error)return auth.error;
 
-    const fullName = String(body.fullName || body.name || '').trim().slice(0, 120);
-    const country = String(body.country || '').trim().slice(0, 80);
-    const documentNumber = String(body.documentNumber || '').trim().slice(0, 80);
+    if(!env.KYC_STORAGE)
+      return json({message:'فضای خصوصی مدارک فعال نیست.'},503);
 
-    if (fullName.length < 3 || !country || !documentNumber) {
-      return json({ message: 'نام کامل، کشور و شماره سند را وارد کنید.' }, 400);
+    if(['verified','pending'].includes(auth.user.kycStatus))
+      return json({message:'درخواست جدید مجاز نیست.'},409);
+
+    if(Number(req.headers.get('content-length')||0)>16*1024*1024)
+      return json({message:'حجم درخواست بیش از حد مجاز است.'},413);
+
+    let form;
+    try{form=await req.formData();}
+    catch{return json({message:'مدارک نامعتبر است.'},400);}
+
+    const fullName=String(form.get('fullName')||'').trim();
+    const country=String(form.get('country')||'').trim();
+    const documentNumber=String(form.get('documentNumber')||'').trim();
+    const documentType=String(form.get('documentType')||'id');
+
+    if(fullName.length<3||fullName.length>120||
+       !Country.getCountryByCode(country)||
+       !documentNumber||documentNumber.length>80||
+       !['id','passport'].includes(documentType))
+      return json({message:'اطلاعات سند نامعتبر است.'},400);
+
+    const kinds=documentType==='passport'?
+      ['selfie','documentFront']:
+      ['selfie','documentFront','documentBack'];
+
+    const files=[];
+
+    for(const kind of kinds){
+      const file=form.get(kind);
+      if(!(file instanceof File)||!file.size||
+         file.size>5*1024*1024||
+         !['image/jpeg','image/png','image/webp'].includes(file.type))
+        return json({message:'تصویر نامعتبر یا بزرگ‌تر از ۵ مگابایت است.'},400);
+
+      const h=new Uint8Array(await file.slice(0,12).arrayBuffer());
+      const jpeg=h[0]===255&&h[1]===216&&h[2]===255;
+      const png=[137,80,78,71,13,10,26,10].every((v,i)=>h[i]===v);
+      const webp=String.fromCharCode(...h.slice(0,4))==='RIFF'&&
+        String.fromCharCode(...h.slice(8,12))==='WEBP';
+
+      if(!((file.type==='image/jpeg'&&jpeg)||
+           (file.type==='image/png'&&png)||
+           (file.type==='image/webp'&&webp)))
+        return json({message:'محتوای تصویر نامعتبر است.'},400);
+
+      files.push([kind,file]);
     }
 
-    const pending = await DB.prepare(
-      "SELECT id FROM kyc_submissions WHERE user_id=? AND json_extract(data_json,'$.status')='pending' LIMIT 1"
-    ).bind(auth.user.id).first();
-
-    if (pending) return json({ message: 'درخواست شما در حال بررسی است.' }, 409);
-
-    const submission = {
-      id: id('kyc_'),
-      userId: auth.user.id,
-      fullName,
-      country,
-      documentNumber,
-      status: 'pending',
-      createdAt: now()
+    const submission={
+      id:id('kyc_'),
+      userId:auth.user.id,
+      fullName,country,documentNumber,documentType,
+      status:'pending',
+      createdAt:now(),
+      photos:{}
     };
 
-    await insertItem(DB, 'kyc_submissions', submission, auth.user.id);
-    auth.user.kycStatus = 'pending';
-    await saveUser(DB, auth.user);
+    const uploaded=[];
 
-    return json({ message: 'درخواست احراز هویت ثبت شد.', status: 'pending' }, 201);
+    try{
+      for(const [kind,file] of files){
+        const key='kyc/'+submission.id+'/'+kind;
+        uploaded.push(key);
+        await env.KYC_STORAGE.put(key,file.stream(),{
+          httpMetadata:{contentType:file.type}
+        });
+        submission.photos[kind]=key;
+      }
+
+      const results=await DB.batch([
+        DB.prepare(`
+          INSERT INTO kyc_submissions(id,user_id,data_json)
+          SELECT ?,?,?
+          WHERE EXISTS(
+            SELECT 1 FROM users WHERE id=?
+            AND kyc_status NOT IN ('pending','verified')
+          )
+          AND NOT EXISTS(
+            SELECT 1 FROM kyc_submissions
+            WHERE user_id=?
+            AND json_extract(data_json,'$.status')='pending'
+          )
+        `).bind(submission.id,auth.user.id,
+          JSON.stringify(submission),auth.user.id,auth.user.id),
+
+        DB.prepare(`
+          UPDATE users SET kyc_status='pending'
+          WHERE id=? AND EXISTS(
+            SELECT 1 FROM kyc_submissions WHERE id=?
+          )
+        `).bind(auth.user.id,submission.id)
+      ]);
+
+      if(results[0].meta.changes!==1){
+        await Promise.allSettled(uploaded.map(
+          key=>env.KYC_STORAGE.delete(key)
+        ));
+        return json({message:'درخواست قبلی موجود است.'},409);
+      }
+
+    }catch(error){
+      const existing=await DB.prepare(
+        'SELECT id FROM kyc_submissions WHERE id=?'
+      ).bind(submission.id).first();
+
+      if(!existing){
+        await Promise.allSettled(uploaded.map(
+          key=>env.KYC_STORAGE.delete(key)
+        ));
+        return json({message:'ذخیره مدارک ناموفق بود.'},503);
+      }
+    }
+
+    return json({
+      message:'مدارک ثبت شد و منتظر بررسی مدیر است.',
+      status:'pending'
+    },201);
   }
 
   if (method === 'GET' && path === '/api/wallet') {

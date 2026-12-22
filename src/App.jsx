@@ -232,6 +232,11 @@ export default function App(){
   const [depositNetwork,setDepositNetwork]=useState('TRC20');
   const [depositReference,setDepositReference]=useState('');
   const [kycName,setKycName]=useState('');
+  const [kycType,setKycType]=useState('id');
+  const [kycSearch,setKycSearch]=useState('');
+  const [kycCountries,setKycCountries]=useState([]);
+  const [kycPreviews,setKycPreviews]=useState({});
+
   const [country,setCountry]=useState('');
   const [documentNumber,setDocumentNumber]=useState('');
   const [kycSelfie,setKycSelfie]=useState(null);
@@ -676,10 +681,19 @@ export default function App(){
     }catch(e){setMessage(e.message);}
   }
 
+
+  useEffect(()=>{
+    if(page!=='تأیید هویت'||!user)return;
+    setKycName([user.firstName||user.name,user.surname].filter(Boolean).join(' '));
+    setCountry(user.country||'');
+    import('./kyc-countries.json').then(m=>setKycCountries(m.default))
+      .catch(()=>setMessage('بارگذاری کشورها ناموفق بود.'));
+  },[page,user?.id]);
+
   async function submitKyc(e){
     e.preventDefault();
-    if(!kycSelfie||!kycFront||!kycBack){
-      setMessage('هر سه عکس سلفی، روی مدرک و پشت مدرک الزامی است.');
+    if(!kycSelfie||!kycFront||(kycType!=='passport'&&!kycBack)){
+      setMessage('لطفاً تمام تصاویر الزامی را انتخاب کنید.');
       return;
     }
     try{
@@ -689,11 +703,13 @@ export default function App(){
       form.append('documentNumber',documentNumber);
       form.append('selfie',kycSelfie);
       form.append('documentFront',kycFront);
-      form.append('documentBack',kycBack);
+      form.append('documentType',kycType);
+      if(kycType!=='passport'&&kycBack)
+        form.append('documentBack',kycBack);
       await request('/kyc',token,{method:'POST',body:form});
       await refreshUser();
-      setKycSelfie(null);setKycFront(null);setKycBack(null);
-      setMessage('درخواست احراز هویت همراه با سه عکس ثبت شد.');
+      setKycSelfie(null);setKycFront(null);setKycBack(null);setKycPreviews({});
+      setMessage('درخواست احراز هویت همراه با مدارک ثبت شد.');
     }catch(e){setMessage(e.message);}
   }
 
@@ -1424,25 +1440,137 @@ function logout(){
       </div>)}
     </section>}
 
-    {page==='تأیید هویت'&&<section className="panel">
-      <h2>{t("kycTitle")}</h2>
-      <p>{t("kycStatus")}: {user?.kycStatus==='verified'?<span className="verified-status">✓ {t('approved')}</span>:user?.kycStatus==='pending'?t('pending'):user?.kycStatus==='rejected'?t('rejected'):t('kycRequired')}</p>
+
+    {page==='تأیید هویت'&&
+    <section className="panel vk-panel">
+      <div className="vk-heading">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+          <path d="M12 2L3 6v6c0 5 9 10 9 10s9-5 9-10V6z"/>
+          <path d="m8 12 3 3 5-6"/>
+        </svg>
+        <h2>{t("kycTitle")} (KYC)</h2>
+      </div>
+
+      <p className="vk-center">
+        برای امنیت حساب، هویت خود را تأیید کنید.
+      </p>
+
+      <div className="vk-steps">
+        {['اطلاعات شخصی','بارگذاری مدارک','ارسال و بررسی'].map((label,i)=>
+          <div key={label}>
+            <b>{i+1}</b><small>{label}</small>
+          </div>
+        )}
+      </div>
+
+      <div className="vk-status">
+        وضعیت: {user?.kycStatus==='verified'?'✓ تأیید شده':
+        user?.kycStatus==='pending'?'در انتظار بررسی':
+        user?.kycStatus==='rejected'?'رد شده':'تأیید نشده'}
+      </div>
+
+      {!['verified','pending'].includes(user?.kycStatus)&&
       <form onSubmit={submitKyc}>
-        <label>{t("fullNameLabel")}</label>
-        <input value={kycName} onChange={e=>setKycName(e.target.value)} required/>
-        <label>{t("country")}</label>
-        <input value={country} onChange={e=>setCountry(e.target.value)} required/>
-        <label>{t("documentNumber")}</label>
-        <input value={documentNumber} onChange={e=>setDocumentNumber(e.target.value)} required/>
-        <label>{t("selfie")}</label>
-        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setKycSelfie(e.target.files?.[0]||null)} required/>
-        <label>{t("frontID")}</label>
-        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setKycFront(e.target.files?.[0]||null)} required/>
-        <label>{t("backID")}</label>
-        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>setKycBack(e.target.files?.[0]||null)} required/>
-        <small>{t("fileFormat")}</small>
-        <button className="submit">{t("submitKyc")}</button>
-      </form>
+
+        <div className="vk-card">
+          <h3>اطلاعات شخصی</h3>
+          <div className="vk-grid">
+            <div>
+              <label>نام</label>
+              <input value={user?.firstName||user?.name||''} readOnly/>
+            </div>
+            <div>
+              <label>تخلص</label>
+              <input value={user?.surname||''} readOnly/>
+            </div>
+            <div className="vk-wide">
+              <label>نام کامل مطابق سند</label>
+              <input value={kycName} onChange={e=>setKycName(e.target.value)} required/>
+            </div>
+            <div className="vk-wide">
+              <label>کشور</label>
+              <input placeholder="جستجوی کشور..."
+                value={kycSearch}
+                onChange={e=>setKycSearch(e.target.value)}/>
+              <select value={country}
+                onChange={e=>setCountry(e.target.value)} required>
+                <option value="">انتخاب کشور</option>
+                {kycCountries.filter(c=>
+                  !kycSearch||
+                  (countryLabel(c.isoCode)+' '+c.name).toLowerCase()
+                  .includes(kycSearch.toLowerCase())||
+                  c.isoCode===country
+                ).map(c=>
+                  <option key={c.isoCode} value={c.isoCode}>
+                    {c.flag} {countryLabel(c.isoCode)}
+                  </option>
+                )}
+              </select>
+            </div>
+            <div>
+              <label>نوع سند</label>
+              <select value={kycType}
+                onChange={e=>setKycType(e.target.value)}>
+                <option value="id">تذکره / کارت هویت</option>
+                <option value="passport">پاسپورت</option>
+              </select>
+            </div>
+            <div>
+              <label>شماره سند</label>
+              <input value={documentNumber}
+                onChange={e=>setDocumentNumber(e.target.value)}
+                required maxLength={80}/>
+            </div>
+          </div>
+        </div>
+
+        <div className="vk-card">
+          <h3>بارگذاری مدارک</h3>
+          <div className="vk-uploads">
+            {[
+              ['selfie','عکس سلفی',kycSelfie,setKycSelfie],
+              ['front','روی سند',kycFront,setKycFront],
+              ['back','پشت سند',kycBack,setKycBack]
+            ].filter(([key])=>key!=='back'||kycType!=='passport')
+            .map(([key,label,file,setFile])=>
+              <label className="vk-upload" key={key}>
+                {kycPreviews[key]?
+                  <img src={kycPreviews[key]} alt={label}/>:
+                  <svg viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" strokeWidth="1.5">
+                    <path d="M12 16V3m-5 5 5-5 5 5M4 16v5h16v-5"/>
+                  </svg>}
+                <strong>{label}</strong>
+                <small>{file?'✓ انتخاب شد':'JPG, PNG, WEBP'}</small>
+                <small>حداکثر 5 MB</small>
+                <input type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={e=>{
+                    const f=e.target.files?.[0];
+                    if(!f)return;
+                    if(f.size>5*1024*1024||
+                      !['image/jpeg','image/png','image/webp'].includes(f.type)){
+                      setMessage('تصویر نامعتبر یا بزرگ‌تر از ۵ مگابایت است.');
+                      e.target.value='';
+                      return;
+                    }
+                    setFile(f);
+                    const reader=new FileReader();
+                    reader.onload=()=>setKycPreviews(prev=>({...prev,[key]:reader.result}));
+                    reader.readAsDataURL(f);
+                  }}/>
+              </label>
+            )}
+          </div>
+          <p className="vk-tip">
+            ⓘ تصاویر باید واضح، رنگی و بدون برش باشند.
+          </p>
+        </div>
+
+        <button type="submit" className="vk-submit">
+          ارسال درخواست
+        </button>
+      </form>}
     </section>}
 
     {page==='دعوت دوستان'&&<section className="panel">
