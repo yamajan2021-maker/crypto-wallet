@@ -1,3 +1,4 @@
+import InstallApp from './components/InstallApp';
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
 
@@ -923,6 +924,8 @@ function logout(){
 
   if(adminToken&&!adminUsers.length&&!stats){
     return <main className={"app dashboard theme-"+userTheme} dir={pageDirection}>
+<InstallApp language={language}/>
+
       <h2>در حال دریافت اطلاعات مدیریت...</h2>
       <button className="submit" onClick={enterAdmin}>بارگذاری پنل</button>
 
@@ -1164,6 +1167,8 @@ function logout(){
     </section>
     <p>{message}</p>
   </main>;  if(!token)return <main className={"app theme-"+userTheme} dir={pageDirection}>
+<InstallApp language={language}/>
+
     <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <span className="veltrix-crown">♛</span><b>V</b></>}</div>
     <h1>{siteSettings.siteName||"VELTRIX WALLET"}</h1>
     <p className="veltrix-slogan">ASSET SECURITY, FINANCIAL FREEDOM.</p>
