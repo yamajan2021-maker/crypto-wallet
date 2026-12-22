@@ -3,7 +3,7 @@ import React,{useEffect,useState} from 'react';
 import {Capacitor} from '@capacitor/core';
 import './InstallApp.css';
 
-const KEY='veltrix_install_offer_seen';
+const KEY='veltrix_install_offer_seen_v2';
 const URL='https://github.com/yamajan2021-maker/crypto-wallet/releases/latest/download/VELTRIX-WALLET-v1.0.apk';
 
 const labels={
