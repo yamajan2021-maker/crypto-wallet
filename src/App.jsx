@@ -1133,10 +1133,7 @@ function logout(){
         <h1>{shownBalance(wallet?.balance??user?.balance??0)} USDT</h1>
         <span className="gain">{t("internalBalance")}</span>
         <div className="actions">
-          <button onClick={()=>{
-  setPage('کیف پول');
-  setTimeout(()=>document.getElementById('vx-deposit-area')?.scrollIntoView({behavior:'smooth'}),150);
-}}>{({fa:"واریز",en:"Deposit",ps:"زیرمه",ar:"إيداع",ur:"جمع",tr:"Yatır",ru:"Пополнить",zh:"充值"})[language]||"Deposit"}</button>
+          <button onClick={()=>setPage('واریز')}>{({fa:"واریز",en:"Deposit",ps:"زیرمه",ar:"إيداع",ur:"جمع",tr:"Yatır",ru:"Пополнить",zh:"充值"})[language]||"Deposit"}</button>
           <button onClick={()=>setPage('برداشت')}>{t("withdraw")}</button>
         </div>
       </section>
@@ -1164,7 +1161,7 @@ function logout(){
         </div>
         <div className="vx-wallet-actions">
           <button type="button" className="vx-wallet-deposit"
-            onClick={()=>document.getElementById('vx-deposit-area')?.scrollIntoView({behavior:'smooth',block:'start'})}>
+            onClick={()=>setPage('واریز')}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 3v12M7 10l5 5 5-5M4 17v4h16v-4"/>
             </svg>
@@ -1189,6 +1186,20 @@ function logout(){
         </div>;
       })}
 
+      <button className="submit" onClick={refreshUser}>{t("refreshBalance")}</button>
+    </section>}
+
+
+    {page==='واریز'&&<section className="panel vx-transfer-page">
+      <div className="vx-transfer-header">
+        <button type="button" onClick={()=>setPage('کیف پول')}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <path d="M19 12H5M12 5l-7 7 7 7"/>
+          </svg>
+          <span>{VELTRIX_MENU_LABELS[language]?.['کیف پول']||'Wallet'}</span>
+        </button>
+      </div>
+      <h1 className="vx-transfer-title">{({fa:"واریز",en:"Deposit",ps:"زیرمه",ar:"إيداع",ur:"جمع",tr:"Yatır",ru:"Пополнить",zh:"充值"})[language]||"Deposit"}</h1>
       <h2>دریافت USDT</h2>
       <p className="notice">شبکه دریافت: TRC20 (TRON). فقط USDT روی همین شبکه ارسال شود.</p>
       <button type="button" onClick={loadReceiveAddress} disabled={receiveBusy}>
@@ -1234,10 +1245,18 @@ function logout(){
         </div>
       </div>)}
 
-      <button className="submit" onClick={refreshUser}>{t("refreshBalance")}</button>
-    </section>}
 
-    {page==='برداشت'&&<section className="panel">
+      </section>}
+
+    {page==='برداشت'&&<section className="panel vx-transfer-page">
+      <div className="vx-transfer-header">
+        <button type="button" onClick={()=>setPage('کیف پول')}>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+            <path d="M19 12H5M12 5l-7 7 7 7"/>
+          </svg>
+          <span>{VELTRIX_MENU_LABELS[language]?.['کیف پول']||'Wallet'}</span>
+        </button>
+      </div>
       <h2>{t("withdrawRequest")}</h2>
       {user?.kycStatus!=='verified'&&<p className="notice">{t("kycRequired")}</p>}
       <form onSubmit={submitWithdrawal}>

@@ -1196,3 +1196,40 @@ body:not(:has(.theme-light)){
 #vx-deposit-area{
   scroll-margin-top:100px;
 }
+
+/* VELTRIX separate transfer pages */
+.vx-transfer-header{
+  display:flex;
+  align-items:center;
+  margin-bottom:20px;
+}
+.vx-transfer-header button{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:9px;
+  width:auto!important;
+  padding:10px 16px!important;
+  border-radius:12px!important;
+  background:#d4af3710!important;
+  border:1px solid #b99a45!important;
+  color:inherit!important;
+}
+.vx-transfer-header svg{
+  width:20px;
+  height:20px;
+  color:#d4af37;
+}
+.vx-transfer-title{
+  text-align:center;
+  margin:12px 0 24px!important;
+}
+.vx-transfer-page input,
+.vx-transfer-page select{
+  border-radius:12px;
+  min-height:48px;
+}
+.vx-transfer-page .submit{
+  border-radius:14px;
+  min-height:48px;
+}
