@@ -1,0 +1,9 @@
+{
+  "appId": "net.veltrixwallet.app",
+  "appName": "VELTRIX WALLET",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https",
+    "cleartext": false
+  }
+}

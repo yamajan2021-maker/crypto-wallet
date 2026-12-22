@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">VELTRIX WALLET</string>
+    <string name="title_activity_main">VELTRIX WALLET</string>
+    <string name="package_name">net.veltrixwallet.app</string>
+    <string name="custom_url_scheme">net.veltrixwallet.app</string>
+</resources>
