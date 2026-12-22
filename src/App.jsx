@@ -1,3 +1,4 @@
+import SupportCenter from './components/SupportCenter.jsx';
 import { getCountryCallingCode, parsePhoneNumberFromString } from 'libphonenumber-js';
 import {
   startRegistration,startAuthentication
@@ -1113,6 +1114,9 @@ function logout(){
     </section>
 
     <section className="panel">
+      <SupportCenter token={adminToken} language={language} admin/>
+    </section>
+    <section className="panel">
       <h2>درخواست‌های برداشت</h2>
       {adminWithdrawals.map(w=><div className="coin" key={w.id}>
         <div>
@@ -1914,6 +1918,7 @@ function logout(){
     <span><strong>{t("supportEmail")}</strong>
     <small dir="ltr">support@veltrixwallet.net</small></span>
   </a>
+  <SupportCenter token={token} language={language}/>
   <p className="vx-support-note">
     {t("supportSecurity")}
   </p>

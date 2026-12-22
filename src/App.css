@@ -1855,3 +1855,88 @@ body:not(:has(.theme-light)){
   line-height:1.8;
   opacity:.75;
 }
+
+/* VELTRIX SUPPORT TICKETS */
+.vx-ticket-center {
+ display:grid;
+ gap:12px;
+ padding:12px;
+ border:1px solid rgba(212,175,55,.3);
+ border-radius:16px;
+ min-width:0;
+}
+.vx-ticket-center h3 {
+ color:#d4af37;
+ margin:4px 0;
+}
+.vx-ticket-actions {
+ display:flex;
+ flex-wrap:wrap;
+ gap:8px;
+}
+.vx-ticket-center button {
+ border:1px solid rgba(212,175,55,.4);
+ border-radius:10px;
+ padding:10px;
+ background:rgba(212,175,55,.1);
+ color:inherit;
+ cursor:pointer;
+}
+.vx-ticket-item {
+ display:grid;
+ gap:7px;
+ text-align:start;
+ width:100%;
+ overflow-wrap:anywhere;
+}
+.vx-ticket-center form {
+ display:grid;
+ gap:10px;
+}
+.vx-ticket-center input,
+.vx-ticket-center select,
+.vx-ticket-center textarea {
+ box-sizing:border-box;
+ width:100%;
+ padding:12px;
+ border:1px solid rgba(212,175,55,.3);
+ border-radius:10px;
+ background:transparent;
+ color:inherit;
+ font:inherit;
+}
+.vx-chat-messages {
+ display:flex;
+ flex-direction:column;
+ gap:10px;
+ max-height:380px;
+ overflow-y:auto;
+}
+.vx-chat-message {
+ padding:12px;
+ border-radius:12px;
+ max-width:90%;
+ overflow-wrap:anywhere;
+}
+.vx-chat-message p {
+ white-space:pre-wrap;
+ margin:8px 0;
+}
+.vx-chat-user {
+ align-self:flex-start;
+ background:rgba(128,128,128,.12);
+}
+.vx-chat-admin {
+ align-self:flex-end;
+ background:rgba(212,175,55,.13);
+ border:1px solid rgba(212,175,55,.2);
+}
+.vx-chat-message small {
+ font-size:10px;
+ opacity:.65;
+}
+.vx-ticket-id {
+ font-size:11px;
+ overflow-wrap:anywhere;
+ user-select:all;
+}

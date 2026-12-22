@@ -1,3 +1,4 @@
+import { supportApi } from './support.js';
 import { Country, State } from 'country-state-city';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import {
@@ -370,6 +371,14 @@ async function handleApi(req, env) {
   const url = new URL(req.url);
   const path = url.pathname;
   const method = req.method;
+
+  if (path.startsWith('/api/support/') ||
+      path.startsWith('/api/admin/support/')) {
+    return supportApi(req, env, {
+      json, requireUser, requireAdmin, readBody
+    });
+  }
+
 
 
   if (method === 'GET' && path === '/api/market/coins') {
