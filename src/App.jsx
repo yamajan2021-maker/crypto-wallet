@@ -1,4 +1,3 @@
-import { Country, State } from 'country-state-city';
 import { getCountryCallingCode, parsePhoneNumberFromString } from 'libphonenumber-js';
 import {
   startRegistration,startAuthentication
@@ -139,14 +138,35 @@ export default function App(){
   const [mobile,setMobile]=useState('');
   const [adminSelectedUser,setAdminSelectedUser]=useState(null);
 
-  const registrationCountries=Country.getAllCountries();
-  const registrationStates=registerCountry?State.getStatesOfCountry(registerCountry):[];
+  const [geoData,setGeoData]=useState(null);
+  const [geoError,setGeoError]=useState(false);
+
+  useEffect(()=>{
+    if(mode!=='register'||geoData)return;
+    let active=true;
+    import('country-state-city')
+      .then(data=>{
+        if(active){
+          setGeoData(data);
+          setGeoError(false);
+        }
+      })
+      .catch(()=>{
+        if(active)setGeoError(true);
+      });
+    return ()=>{active=false;};
+  },[mode,geoData]);
+
+  const registrationCountries=geoData?
+    geoData.Country.getAllCountries():[];
+  const registrationStates=geoData&&registerCountry?
+    geoData.State.getStatesOfCountry(registerCountry):[];
   const countryLabel=code=>{
     if(!code)return 'ثبت نشده';
     try{
       return new Intl.DisplayNames([language==='fa'?'fa':language],{type:'region'}).of(code);
     }catch{
-      return Country.getCountryByCode(code)?.name||code;
+      return geoData?.Country.getCountryByCode(code)?.name||code;
     }
   };
   const dialCode=code=>{
@@ -476,6 +496,9 @@ export default function App(){
         setAdminToken(d.token);setAdminStep(0);setMessage('');return;
       }
       if(mode==='register'){
+        if(!geoData||!registerCountry||!province){
+          throw new Error('کشور و ولایت را انتخاب کنید.');
+        }
         const phone=parsePhoneNumberFromString(mobile,registerCountry);
         if(!phone?.isValid()||phone.country!==registerCountry){
           throw new Error('شماره موبایل معتبر وارد کنید.');
@@ -1115,7 +1138,12 @@ function logout(){
               maxLength={80} required/>
 
             <label>کشور / Country</label>
-            <select value={registerCountry} required
+            {!geoData&&<small>{
+                geoError?
+                'خطا در بارگذاری کشورها؛ صفحه را تازه‌سازی کنید.':
+                'در حال بارگذاری کشورها...'
+              }</small>}
+              <select value={registerCountry} disabled={!geoData} required
               onChange={e=>{
                 setRegisterCountry(e.target.value);
                 setProvince('');
