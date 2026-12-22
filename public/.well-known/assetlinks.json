@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "net.veltrixwallet.app",
+      "sha256_cert_fingerprints": [
+        "E3:62:38:4A:F1:0C:28:80:A2:62:CD:5F:3B:65:E7:87:56:12:B8:D4:59:22:2E:5B:26:7B:E2:21:C8:4B:55:8D"
+      ]
+    }
+  }
+]
