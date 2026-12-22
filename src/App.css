@@ -1532,3 +1532,87 @@ body:not(:has(.theme-light)){
   font-weight:700;
   direction:ltr;
 }
+
+/* Premium horizontal header */
+.vp-header{
+  display:grid !important;
+  grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) !important;
+  direction:ltr !important;
+  align-items:center !important;
+  gap:10px !important;
+  padding:14px 10px !important;
+  border:1px solid #b49340 !important;
+  border-radius:16px !important;
+  background:linear-gradient(135deg,#19160f,#101010) !important;
+}
+.vp-profile{
+  grid-column:1 !important;
+  grid-row:1 !important;
+  display:flex !important;
+  flex-direction:row !important;
+  align-items:center !important;
+  gap:7px !important;
+  padding:0 !important;
+  border:0 !important;
+  min-width:0 !important;
+}
+.vp-avatar{
+  width:44px !important;
+  height:44px !important;
+  border:2px solid #e9c54d !important;
+  flex-shrink:0 !important;
+}
+.vp-person{
+  min-width:0 !important;
+  align-items:flex-start !important;
+  text-align:left !important;
+  gap:5px !important;
+}
+.vp-person strong{
+  font-size:11px !important;
+  color:#fff !important;
+  line-height:1.5 !important;
+}
+.vp-verified{
+  background:#07351c !important;
+  color:#45e887 !important;
+  border:1px solid #20bc60 !important;
+  border-radius:20px !important;
+  padding:3px 7px !important;
+  font-size:10px !important;
+  white-space:nowrap !important;
+}
+.vp-brand{
+  grid-column:2 !important;
+  grid-row:1 !important;
+  display:grid !important;
+  grid-template-columns:minmax(0,1fr) 32px !important;
+  grid-template-rows:auto auto !important;
+  align-items:center !important;
+  gap:4px 6px !important;
+  border-left:1px solid #94742e !important;
+  padding:5px 0 5px 8px !important;
+  margin:0 !important;
+}
+.vp-logo{
+  grid-column:2 !important;
+  grid-row:1 / 3 !important;
+  width:32px !important;
+  height:38px !important;
+}
+.vp-brand strong{
+  grid-column:1 !important;
+  grid-row:1 !important;
+  font-size:clamp(10px,3.2vw,18px) !important;
+  text-align:right !important;
+  letter-spacing:0 !important;
+  line-height:1.2 !important;
+}
+.vp-brand small{
+  grid-column:1 !important;
+  grid-row:2 !important;
+  font-size:6px !important;
+  text-align:right !important;
+  letter-spacing:0 !important;
+  line-height:1.4 !important;
+}
