@@ -1894,7 +1894,25 @@ function logout(){
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span>{t("languageGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="account-language"><label>{t("selectLanguage")}</label><select className="language-select" aria-label={t("selectLanguage")} value={language} onChange={e=>setLanguage(e.target.value)}>{VELTRIX_LANGUAGES.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select></div></div></details><button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
 
 
-    <p className="notice">VELTRIX WALLET</p>
+    <footer dir="ltr" style={{textAlign:"center",margin:"32px 0 20px",padding:"24px 12px"}}>
+      <svg viewBox="0 0 80 75" width="48" height="45" aria-hidden="true">
+        <path d="M13 12L26 23L40 6L54 23L67 12L61 31H19Z" fill="#D4AF37"/>
+        <path d="M18 38H30L40 59L50 38H62L40 73Z" fill="#D4AF37"/>
+      </svg>
+      <div style={{color:"#D4AF37",fontSize:20,fontWeight:800,letterSpacing:"2px",marginTop:8}}>
+        VELTRIX WALLET
+      </div>
+      <div style={{color:"#D4AF37",fontSize:9,letterSpacing:"1px",marginTop:8}}>
+        ASSET SECURITY, FINANCIAL FREEDOM
+      </div>
+      <div style={{height:1,background:"linear-gradient(90deg,transparent,#8a7438,transparent)",margin:"18px auto",maxWidth:260}}/>
+      <div style={{color:"#999",fontSize:11}}>
+        © 2020 VELTRIX WALLET
+      </div>
+      <div style={{color:"#999",fontSize:10,marginTop:5}}>
+        All Rights Reserved.
+      </div>
+    </footer>
     <p>{message}</p>
   </main>;
 }
