@@ -1302,7 +1302,7 @@ function logout(){
             </svg>}
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleTopAvatarChange}/>
         </label>
-<span className={user?.kycStatus==='verified'?'vp-verified':'vp-unverified'}>
+<span className={user?.kycStatus==='verified'?'vp-verified':user?.kycStatus==='pending'?'vp-pending':'vp-unverified'}>
             {user?.kycStatus==='verified'?'✓ Verified':
               user?.kycStatus==='pending'?'◷ Pending':
               user?.kycStatus==='rejected'?'Rejected':'Not verified'}
@@ -1310,7 +1310,7 @@ function logout(){
 </div>
 
         <div className="vp-person">
-          <strong>{[user?.firstName,user?.surname].filter(v=>v&&!String(v).includes('@')).join(' ')||
+          <strong>{(user?.kycStatus==='verified'&&user?.verifiedName)||[user?.firstName,user?.surname].filter(v=>v&&!String(v).includes('@')).join(' ')||
             (user?.name&&!user.name.includes('@')?user.name:'')}</strong>
 
 
@@ -1469,41 +1469,82 @@ function logout(){
 
 
     {page==='تأیید هویت'&&
-    <section className="panel vk-panel">
-      <div className="vk-heading">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
-          <path d="M12 2L3 6v6c0 5 9 10 9 10s9-5 9-10V6z"/>
-          <path d="m8 12 3 3 5-6"/>
-        </svg>
-        <h2>{t("kycTitle")}</h2>
-      </div>
+<section className={'panel vk-panel vx-identity '+(user?.kycStatus==='verified'?'vx-approved':'')} dir="rtl">
 
-      <p className="vk-center">
-        برای امنیت حساب، هویت خود را تأیید کنید.
-      </p>
+{user?.kycStatus==='verified'?<>
+  <div className="vx-success-symbol">
+    <svg viewBox="0 0 100 100">
+      <path d="M50 3L64 11L80 12L88 27L97 41L93 57L95 73L80 83L67 96L50 92L33 96L20 83L5 73L7 57L3 41L12 27L20 12L36 11Z"
+        fill="#138b3b" stroke="#55ff83" strokeWidth="3"/>
+      <path d="M29 49L44 64L72 35"
+        fill="none" stroke="#fff" strokeWidth="8"
+        strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+  </div>
+  <h2 className="vx-success-title">هویت شما تأیید شد</h2>
+  <p className="vx-identity-description">
+    حساب شما با موفقیت احراز هویت شده است.
+  </p>
+  <div className="vx-identity-info">
+    <div>
+      <span>♙ نام:</span>
+      <strong>{user?.verifiedName||'نام تأییدشده در دسترس نیست'}</strong>
+    </div>
+    <div>
+      <span>♧ وضعیت:</span>
+      <strong className="vx-green">تأیید شده (Verified)</strong>
+    </div>
+    <div>
+      <span>▣ تاریخ تأیید:</span>
+      <strong>{user?.verifiedAt&&!Number.isNaN(Date.parse(user.verifiedAt))?
+        new Date(user.verifiedAt).toLocaleDateString('fa-AF',{year:'numeric',month:'long',day:'numeric',calendar:'gregory'}):
+        'ثبت نشده'}</strong>
+    </div>
+  </div>
+</>:user?.kycStatus==='pending'?<>
+  <div className="vx-wait-symbol">◷</div>
+  <h2 className="vx-wait-title">در انتظار بررسی</h2>
+  <p className="vx-identity-description">
+    مدارک شما دریافت شده و در انتظار بررسی مدیریت است.
+  </p>
+  <div className="vx-wait-box">
+    پس از تأیید، وضعیت حساب شما تغییر خواهد کرد.
+  </div>
+  <button type="button" className="vk-submit" onClick={refreshUser}>
+    بررسی وضعیت
+  </button>
+</>:<>
+  <div className="vk-heading">
+    <svg viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.8">
+      <path d="M12 2L3 6v6c0 5 9 10 9 10s9-5 9-10V6z"/>
+      <path d="m8 12 3 3 5-6"/>
+    </svg>
+    <h2>تأیید هویت (KYC)</h2>
+  </div>
 
-      <div className="vk-steps">
-        {['اطلاعات شخصی','بارگذاری مدارک','ارسال و بررسی'].map((label,i)=>
-          <div key={label}>
-            <b className={
-              i===0||
-              ['pending','verified','rejected'].includes(user?.kycStatus)||
-              (i===1&&kycSelfie&&kycFront&&
-                (kycType==='passport'||kycBack))
-              ?'vk-step-active':''
-            }>{i+1}</b><small>{label}</small>
-          </div>
-        )}
-      </div>
+  <p className="vx-identity-description">
+    برای امنیت حساب، هویت خود را تأیید کنید.
+  </p>
 
-      <div className="vk-status">
-        وضعیت: {user?.kycStatus==='verified'?'✓ تأیید شده':
-        user?.kycStatus==='pending'?'در انتظار بررسی':
-        user?.kycStatus==='rejected'?'رد شده':'تأیید نشده'}
-      </div>
+  <div className="vx-kyc-benefits">
+    <div><b>♧</b><span>تأیید هویت</span></div>
+    <div><b>✓</b><span>احراز شرایط برداشت</span></div>
+    <div><b>☆</b><span>امنیت حساب</span></div>
+  </div>
 
-      {!['verified','pending'].includes(user?.kycStatus)&&
-      <form onSubmit={submitKyc}>
+  <div className="vx-rejected-box">
+    ⚠ وضعیت: {user?.kycStatus==='rejected'?'رد شده':'تأیید نشده'}
+  </div>
+
+  {user?.kycStatus==='rejected'&&
+    <p className="vx-identity-description">
+      {user?.kycRejectReason||'مدارک خود را بررسی و دوباره ارسال کنید.'}
+    </p>}
+
+  <details className="vx-kyc-start">
+    <summary>{user?.kycStatus==='rejected'?'ارسال مجدد مدارک':'شروع تأیید هویت'}</summary>
+    <form onSubmit={submitKyc}>
 
         <div className="vk-card">
           <h3>اطلاعات شخصی</h3>
@@ -1616,8 +1657,10 @@ function logout(){
         <button type="submit" className="vk-submit">
           ارسال درخواست
         </button>
-      </form>}
-    </section>}
+      </form>
+  </details>
+</>}
+</section>}
 
     {page==='دعوت دوستان'&&<section className="panel">
       <h2>{t("inviteFriends")}</h2>

@@ -827,7 +827,26 @@ if (method === 'POST' && path === '/api/login') {
   if (method === 'GET' && path === '/api/me') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
-    return json({ user: publicUser(auth.user) });
+    const profile = publicUser(auth.user);
+    const records = await getUserItems(DB, 'kyc_submissions', auth.user.id);
+    const approved = records.find(x => x.status === 'approved');
+    const rejected = records.find(x => x.status === 'rejected');
+
+    profile.verifiedName = '';
+    profile.verifiedAt = '';
+    profile.kycRejectReason = '';
+
+    if (auth.user.kycStatus === 'verified' && approved) {
+      const name = String(approved.fullName || '').trim();
+      profile.verifiedName = name.includes('@') ? '' : name.slice(0,120);
+      profile.verifiedAt = approved.reviewedAt || '';
+    }
+
+    if (auth.user.kycStatus === 'rejected' && rejected) {
+      profile.kycRejectReason = String(rejected.reason || rejected.rejectReason || '').slice(0,500);
+    }
+
+    return json({ user: profile });
   }
 
   if (method === 'PUT' && path === '/api/profile') {
