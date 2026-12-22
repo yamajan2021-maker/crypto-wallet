@@ -1192,11 +1192,12 @@ function logout(){
       <button className="logout" onClick={()=>setAdminStep(0)}>بازگشت</button>
     </section>:<section className="auth">
       {forgotStep===0 ? <>
-        <div className="tabs">
+        <h2>{mode==='register'?at(2):at(3)}</h2>
+<div className="tabs">
           <button onClick={()=>{setMode('register');setRegisterStep(0);setRegisterCode('');setMessage('');}}>{at(0)}</button>
           <button onClick={()=>{setMode('login');setRegisterStep(0);setRegisterCode('');setMessage('');}}>{at(1)}</button>
         </div>
-        <h2>{mode==='register'?at(2):at(3)}</h2>
+
         {mode==='register'&&registerStep===1 ? <>
           <form onSubmit={verifyRegistration}>
             <label>{t("emailResetCode")}</label>
