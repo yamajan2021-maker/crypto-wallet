@@ -1789,9 +1789,7 @@ function logout(){
             <strong dir="auto">{value||'—'}</strong>
           </div>
         )}
-        <small>{language==='fa'?
-          'شماره موبایل با پیامک تأیید نشده است. برای اصلاح اطلاعات هویتی با پشتیبانی تماس بگیرید.':
-          'Mobile number is not SMS verified. Contact support to correct identity information.'}</small>
+        <small>{t("mobileVerificationNotice")}</small>
       </div>
       <form onSubmit={saveProfile}>
         <label>{t("displayName")}</label>
@@ -1803,15 +1801,16 @@ function logout(){
             const photo=makeVeltrixAvatar(i);
             return <button type="button" key={i}
               className={profilePhoto===photo?'vx-avatar selected':'vx-avatar'}
-              aria-label={'Avatar '+(i+1)}
+              aria-label={t("defaultAvatar")+" "+(i+1)}
               onClick={()=>setProfilePhoto(photo)}>
-              <img src={photo} alt={'Avatar '+(i+1)}/>
+              <img src={photo} alt={t("defaultAvatar")+" "+(i+1)}/>
             </button>;
           })}
         </div>
 
         <label>{t("chooseGallery")}</label>
-        <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{
+        <button type="button" className="vs-action" onClick={()=>document.getElementById("vx-profile-file")?.click()}>{t("chooseFile")}</button>
+<input hidden id="vx-profile-file" style={{display:"none"}} type="file" accept="image/jpeg,image/png,image/webp" onChange={e=>{
           const file=e.target.files?.[0];
           if(!file)return;
           if(file.size>5*1024*1024){setMessage(t('photoTooLarge'));e.target.value='';return;}
@@ -1843,47 +1842,47 @@ function logout(){
         <button className="submit">{t("saveProfile")}</button>
       </form><p className="vs-item">{email}</p></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7zM8 12l3 3 5-6"/></svg><span>{t("securityGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><form onSubmit={changeUserPassword} className="password-change-form">
-          <h3>تغییر رمز عبور</h3>
-          <label>رمز فعلی</label>
+          <h3>{t("changePassword")}</h3>
+          <label>{t("currentPassword")}</label>
           <input type="password" autoComplete="current-password" value={changeCurrentPassword} onChange={e=>setChangeCurrentPassword(e.target.value)} required />
-          <label>رمز جدید (حداقل ۸ حرف)</label>
+          <label>{t("newPassword")}</label>
           <input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={changeNewPassword} onChange={e=>setChangeNewPassword(e.target.value)} required />
-          <label>تکرار رمز جدید</label>
+          <label>{t("confirmNewPassword")}</label>
           <input type="password" autoComplete="new-password" minLength={8} maxLength={128} value={changeConfirmPassword} onChange={e=>setChangeConfirmPassword(e.target.value)} required />
           <button className="submit" type="submit" disabled={changingPassword}>
-            {changingPassword?'در حال تغییر...':'تغییر رمز عبور'}
+            {changingPassword?t("changingPassword"):t("changePassword")}
           </button>
-        </form><p className="vs-pending">{language==="fa"?'ورود دومرحله\u200cای — هنوز فعال نیست':'Two-factor authentication — not available'}</p><input type="password"
+        </form><p className="vs-pending">{t("twoFactorUnavailable")}</p><input type="password"
   value={passkeyPassword}
   autoComplete="current-password"
-  placeholder={language==='fa'?'رمز فعلی حساب':'Current password'}
+  placeholder={t("currentPassword")}
   onChange={e=>setPasskeyPassword(e.target.value)}/>
-<button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(false)}>{language==='fa'?'فعال‌سازی بیومتریک':'Enable Passkey'}</button>
-<button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(true)}>{language==='fa'?'حذف Passkey':'Remove Passkeys'}</button></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>{t("appearanceGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><button type="button" className="vs-action" onClick={()=>toggleUserTheme("dark")}>{language==="fa"?"حالت تاریک":"Dark mode"}</button><button type="button" className="vs-action" onClick={()=>toggleUserTheme("light")}>{language==="fa"?"حالت روشن":"Light mode"}</button></div></details>
+<button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(false)}>{t("enablePasskey")}</button>
+<button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(true)}>{t("removePasskeys")}</button></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>{t("appearanceGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><button type="button" className="vs-action" onClick={()=>toggleUserTheme("dark")}>{t("darkMode")}</button><button type="button" className="vs-action" onClick={()=>toggleUserTheme("light")}>{t("lightMode")}</button></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>{t("notificationsGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content">
 <VxNotificationSwitch
   token={token}
   kind="trade"
-  label={language==='fa'?'اعلان معاملات':'Trade notifications'}
+  label={t("tradeNotifications")}
 />
 
 <VxNotificationSwitch
   token={token}
   kind="deposit"
-  label={language==='fa'?'اعلان واریز':'Deposit notifications'}
+  label={t("depositNotifications")}
 />
 
 <VxNotificationSwitch
   token={token}
   kind="withdrawal"
-  label={language==='fa'?'اعلان برداشت':'Withdrawal notifications'}
+  label={t("withdrawalNotifications")}
 />
 </div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v3"/></svg><span>{t("privacyGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><label className="vs-switch"><span>{t("hideHomeBalance")}</span><input type="checkbox" checked={hideBalance} onChange={e=>setHideBalance(e.target.checked)}/></label><p className="vs-pending">{language==="fa"?'کنترل نمایش پروفایل — هنوز فعال نیست':'Profile visibility — not available'}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 12h4v7H3zM17 12h4v7h-4zM17 19l-3 3h-3"/></svg><span>{t("supportGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><a className="vs-action" href="mailto:support@veltrixwallet.net">{language==="fa"?"تماس با پشتیبانی":"Contact support"}</a><p className="vs-pending">{language==="fa"?'سوالات متداول — در حال آماده\u200cسازی':'FAQ — coming soon'}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/></svg><span>{t("aboutGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-item">{language==="fa"?'VELTRIX WALLET':'VELTRIX WALLET'}</p><p className="vs-item">{language==="fa"?'امنیت دارایی، آزادی مالی':'Asset Security, Financial Freedom'}</p><p className="vs-pending">{language==="fa"?'قوانین و شرایط — هنوز منتشر نشده':'Terms — not published yet'}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span>{t("languageGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="account-language"><label>{t("selectLanguage")}</label><select className="language-select" aria-label="Select language" value={language} onChange={e=>setLanguage(e.target.value)}>{VELTRIX_LANGUAGES.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select></div></div></details><button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v3"/></svg><span>{t("privacyGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><label className="vs-switch"><span>{t("hideHomeBalance")}</span><input type="checkbox" checked={hideBalance} onChange={e=>setHideBalance(e.target.checked)}/></label><p className="vs-pending">{t("privacyUnavailable")}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 12h4v7H3zM17 12h4v7h-4zM17 19l-3 3h-3"/></svg><span>{t("supportGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><a className="vs-action" href="mailto:support@veltrixwallet.net">{t("contactSupport")}</a><p className="vs-pending">{t("faqSoon")}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/></svg><span>{t("aboutGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-item">{language==="fa"?'VELTRIX WALLET':'VELTRIX WALLET'}</p><p className="vs-item">{t("brandSlogan")}</p><p className="vs-pending">{t("termsUnavailable")}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span>{t("languageGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="account-language"><label>{t("selectLanguage")}</label><select className="language-select" aria-label={t("selectLanguage")} value={language} onChange={e=>setLanguage(e.target.value)}>{VELTRIX_LANGUAGES.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select></div></div></details><button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
 
 
     <p className="notice">VELTRIX WALLET</p>
