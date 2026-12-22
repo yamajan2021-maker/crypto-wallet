@@ -285,7 +285,11 @@ export default function App(){
     setWallet(w);
     request('/deposits',t).then(dp=>setDeposits(dp.deposits||[])).catch(e=>console.error('خطای دریافت واریزی‌ها:',e));
     setHistory(h.transactions||[]);
-    setReferral(r);
+    setReferral({
+      ...r,
+      referralCode:r.referralCode||me.user.referralCode||'',
+      loadError:results[2].status==='rejected'
+    });
     setMissions(m.missions||[]);
     setWithdrawals(wd.withdrawals||[]);
   }
@@ -1094,7 +1098,7 @@ function logout(){
     }}
     style={{'--site-primary':siteSettings.primaryColor||'#c6a84b',fontFamily:siteSettings.fontFamily==='system'?'Arial,Tahoma,sans-serif':siteSettings.fontFamily,fontSize:(Number(siteSettings.fontSize)||16)+'px',background:siteSettings.theme==='light'?'#f5f5f5':undefined,color:siteSettings.theme==='light'?'#222':undefined}}>
     <nav className="bottom-nav" dir={["fa","ps","ar","ur"].includes(language)?"rtl":"ltr"}>
-      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map(p=>
+      {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter(p=>p!=='برداشت').map(p=>
         <button key={p} className={page===p?"active":""} onClick={()=>setPage(p)}><span className="nav-icon">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{__html: ({"خانه": "<path d=\"m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z\"/><path d=\"M9 21v-8h6v8\"/>", "کیف پول": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"15\" rx=\"3\"/><path d=\"M21 10h-6a2.5 2.5 0 0 0 0 5h6M16 12.5h.01\"/>", "معامله": "<path d=\"M3 3v18h18M6 15l5-6 4 4 6-8M16 5h5v5\"/>", "برداشت": "<path d=\"M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6\"/>", "دعوت دوستان": "<circle cx=\"9\" cy=\"7\" r=\"3\"/><path d=\"M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6M19 14a5 5 0 0 1 3 5v2\"/>", "مأموریت‌ها": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"5\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/>", "تاریخچه": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l4 2\"/>", "تأیید هویت": "<path d=\"M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7zM8 12l3 3 5-6\"/>", "تنظیمات": "<path d=\"m10 2 4 0 1 3 3 1 3 3-2 3 2 3-3 3-3 1-1 3h-4l-1-3-3-1-3-3 2-3-2-3 3-3 3-1z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>"})[p] || '<circle cx="12" cy="12" r="8"/>'}} />
 </span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
@@ -1301,10 +1305,34 @@ function logout(){
       <h2>{t("inviteFriends")}</h2>
       <h1>{referral?.reward||2} USDT</h1>
       <p>{t("inviteReward")}</p>
-      <div className="notice">{t("yourInviteCode")}: {referral?.referralCode||'...'}</div>
+      {referral?.loadError&&<div className="notice">
+        {language==='fa'?'اطلاعات دعوت کامل دریافت نشد.':'Referral information could not be loaded.'}
+        <button type="button" onClick={refreshUser}>
+          {language==='fa'?'تلاش مجدد':'Retry'}
+        </button>
+      </div>}
+      <div className="notice">{t("yourInviteCode")}: {referral?.referralCode||(language==='fa'?'کد دعوت در دسترس نیست':'Referral code unavailable')}</div>
       <p>{t("invitedCount")}: {referral?.invited||0}</p>
-      <button className="submit" onClick={()=>navigator.clipboard?.writeText(referral?.referralCode||'')}>{t("copyInviteCode")}</button>
-      <button className="submit" onClick={()=>navigator.clipboard?.writeText(window.location.origin+'/?ref='+encodeURIComponent(referral?.referralCode||''))}>{t("copyInviteLink")}</button>
+      <button className="submit" disabled={!referral?.referralCode} onClick={async()=>{
+        try{
+          await navigator.clipboard.writeText(referral.referralCode);
+          setMessage(language==='fa'?'کد دعوت کپی شد.':'Referral code copied.');
+        }catch{
+          setMessage(language==='fa'?'کپی انجام نشد.':'Copy failed.');
+        }
+      }}>{t("copyInviteCode")}</button>
+      <button className="submit" disabled={!referral?.referralCode} onClick={async()=>{
+        try{
+          const link='https://veltrixwallet.net/?ref='+encodeURIComponent(referral.referralCode);
+          await navigator.clipboard.writeText(link);
+          setMessage(language==='fa'?'لینک اختصاصی دعوت کپی شد.':'Referral link copied.');
+        }catch{
+          setMessage(language==='fa'?'کپی انجام نشد.':'Copy failed.');
+        }
+      }}>{t("copyInviteLink")}</button>
+      {referral?.referralCode&&<div className="notice" dir="ltr" style={{overflowWrap:'anywhere',fontSize:13}}>
+        {'https://veltrixwallet.net/?ref='+encodeURIComponent(referral.referralCode)}
+      </div>}
     </section>}
 
     {page==='مأموریت‌ها'&&<section className="panel">
