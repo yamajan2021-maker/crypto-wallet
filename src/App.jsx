@@ -1170,7 +1170,7 @@ function logout(){
   </main>;  if(!token)return <main className={"app theme-"+userTheme} dir={pageDirection}>
 
 
-    <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <img className="vx-official-logo" src="/veltrix-email-logo.png" alt="VELTRIX WALLET"/></>}</div>
+    <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <img className="vx-official-logo" src="/veltrix-transparent-logo.svg" alt="VELTRIX WALLET"/></>}</div>
     <h1>{siteSettings.siteName||"VELTRIX WALLET"}</h1>
     <p className="veltrix-slogan">ASSET SECURITY, FINANCIAL FREEDOM.</p>
     <div className="auth-preferences">

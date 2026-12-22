@@ -499,3 +499,49 @@ body:not(:has(.theme-light))::before{
  background:linear-gradient(145deg,#124676d9,#061f40e8)!important;
  box-shadow:0 6px 20px #00152c44!important;
 }
+
+
+/* VELTRIX FINAL LOGO AND HEADER */
+
+.app:has(.auth-preferences) .logo{
+ background:transparent!important;
+ border:0!important;
+ box-shadow:none!important;
+ width:68px!important;
+ height:68px!important;
+ margin:0 auto 6px!important;
+}
+
+.app:has(.auth-preferences) .logo img{
+ width:68px!important;
+ height:68px!important;
+ background:transparent!important;
+ border:0!important;
+ border-radius:0!important;
+ box-shadow:none!important;
+ filter:drop-shadow(0 2px 5px #d4af3733);
+}
+
+.app:not(.theme-light):has(.auth-preferences) h1{
+ margin-top:8px!important;
+ margin-bottom:6px!important;
+}
+
+.app.dashboard:not(.theme-light):not(.admin-dashboard) .vp-header,
+.app.dashboard:not(.theme-light):not(.admin-dashboard) .topbar{
+ background:linear-gradient(
+  125deg,
+  #153f69 0%,
+  #092b50 50%,
+  #041b37 100%
+ )!important;
+ border:1px solid #d8b65b88!important;
+ border-radius:18px!important;
+ box-shadow:
+ inset 0 1px 0 #ffffff15,
+ 0 6px 20px #00132d55!important;
+}
+
+.app.dashboard:not(.theme-light):not(.admin-dashboard) .vp-header{
+ backdrop-filter:blur(14px);
+}
