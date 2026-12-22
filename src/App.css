@@ -1616,3 +1616,26 @@ body:not(:has(.theme-light)){
   letter-spacing:0 !important;
   line-height:1.4 !important;
 }
+
+
+.vp-avatar-stack{
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:5px;
+  flex-shrink:0;
+}
+.vp-avatar-stack .vp-verified{
+  font-size:9px !important;
+  padding:3px 6px !important;
+}
+.vp-person{
+  justify-content:center !important;
+  align-items:flex-start !important;
+}
+.vp-person strong{
+  font-size:12px !important;
+  font-weight:700 !important;
+  color:#fff !important;
+  line-height:1.5 !important;
+}

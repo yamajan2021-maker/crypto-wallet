@@ -1293,7 +1293,7 @@ function logout(){
       </div>
 
       <div className="vp-profile">
-        <label className="vp-avatar" title="Profile">
+        <div className="vp-avatar-stack"><label className="vp-avatar" title="Profile">
           {profilePhoto&&!profilePhoto.startsWith('avatar:')?
             <img src={profilePhoto} alt="Profile"/>:
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -1302,16 +1302,18 @@ function logout(){
             </svg>}
           <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleTopAvatarChange}/>
         </label>
+<span className={user?.kycStatus==='verified'?'vp-verified':'vp-unverified'}>
+            {user?.kycStatus==='verified'?'✓ Verified':
+              user?.kycStatus==='pending'?'◷ Pending':
+              user?.kycStatus==='rejected'?'Rejected':'Not verified'}
+          </span>
+</div>
 
         <div className="vp-person">
           <strong>{[user?.firstName,user?.surname].filter(v=>v&&!String(v).includes('@')).join(' ')||
             (user?.name&&!user.name.includes('@')?user.name:'')}</strong>
 
-          <span className={user?.kycStatus==='verified'?'vp-verified':'vp-unverified'}>
-            {user?.kycStatus==='verified'?'✓ Verified':
-              user?.kycStatus==='pending'?'◷ Pending':
-              user?.kycStatus==='rejected'?'Rejected':'Not verified'}
-          </span>
+
         </div>
       </div>
     </header>
