@@ -1821,17 +1821,7 @@ function logout(){
     </section>}
 
     {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2>
-{!Capacitor.isNativePlatform() && (
-  <div className="vx-app-download-card">
-    <img src="/veltrix-email-logo.png"
-         alt="VELTRIX WALLET"/>
-    <h3>Official VELTRIX App</h3>
-    <p>Android · Version 1.0</p>
-    <a href="https://github.com/yamajan2021-maker/crypto-wallet/releases/latest/download/VELTRIX-WALLET-v1.0.apk">
-      ↓ Download Android App
-    </a>
-  </div>
-)}
+
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{t("accountGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="vx-profile-info">
         {[
           [t("firstName"),user?.firstName||user?.name],
@@ -1969,7 +1959,50 @@ function logout(){
   </p>
 </div></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/></svg><span>{t("aboutGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-item">{language==="fa"?'VELTRIX WALLET':'VELTRIX WALLET'}</p><p className="vs-item">{t("brandSlogan")}</p><p className="vs-pending">{t("termsUnavailable")}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span>{t("languageGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="account-language"><label>{t("selectLanguage")}</label><select className="language-select" aria-label={t("selectLanguage")} value={language} onChange={e=>setLanguage(e.target.value)}>{VELTRIX_LANGUAGES.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select></div></div></details><button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span>{t("languageGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="account-language"><label>{t("selectLanguage")}</label><select className="language-select" aria-label={t("selectLanguage")} value={language} onChange={e=>setLanguage(e.target.value)}>{VELTRIX_LANGUAGES.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select></div></div></details>
+{!Capacitor.isNativePlatform() && (
+<details className="vs-group">
+  <summary>
+    <svg viewBox="0 0 24 24" fill="none"
+      stroke="currentColor" strokeWidth="1.7"
+      strokeLinecap="round" strokeLinejoin="round">
+      <path d="M12 3v12"/>
+      <path d="m7 10 5 5 5-5"/>
+      <path d="M3 16v4a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-4"/>
+    </svg>
+    <span>{({
+      en:"Download App",
+      fa:"دانلود اپلیکیشن",
+      ps:"اپلیکیشن ډاونلوډ",
+      ar:"تحميل التطبيق",
+      ur:"ایپ ڈاؤن لوڈ کریں",
+      tr:"Uygulamayı İndir",
+      ru:"Скачать приложение",
+      zh:"下载应用"
+    })[language] || "Download App"}</span>
+    <span className="vs-arrow">›</span>
+  </summary>
+  <div className="vs-content">
+    <p className="vs-item" dir="ltr">
+      VELTRIX WALLET · Android
+    </p>
+    <a className="vx-download-link"
+      href="https://github.com/yamajan2021-maker/crypto-wallet/releases/latest/download/VELTRIX-WALLET-v1.0.apk">
+      ↓ {({
+        en:"Download APK",
+        fa:"دانلود فایل نصب",
+        ps:"د نصب فایل ډاونلوډ",
+        ar:"تحميل ملف التثبيت",
+        ur:"انسٹالیشن فائل ڈاؤن لوڈ کریں",
+        tr:"APK İndir",
+        ru:"Скачать APK",
+        zh:"下载 APK"
+      })[language] || "Download APK"}
+    </a>
+  </div>
+</details>
+)}
+<button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
 
 
     <footer dir="ltr" style={{textAlign:"center",margin:"32px 0 20px",padding:"24px 12px"}}>
