@@ -1471,3 +1471,64 @@ body:not(:has(.theme-light)){
   color:#aaa49a;
   font-size:12px;
 }
+
+
+.vp-header{
+  padding:12px 14px !important;
+  margin-bottom:12px !important;
+  background:linear-gradient(135deg,#15130e,#101113);
+  border-radius:16px;
+}
+.vp-brand{
+  display:grid !important;
+  grid-template-columns:44px 1fr;
+  column-gap:10px;
+  row-gap:3px;
+  align-items:center;
+  direction:ltr;
+  padding:0 0 12px !important;
+}
+.vp-logo{
+  grid-row:1 / 3;
+  width:44px !important;
+  height:44px !important;
+}
+.vp-brand strong{
+  font-size:clamp(15px,5vw,22px) !important;
+  letter-spacing:.5px;
+  text-align:left;
+}
+.vp-brand small{
+  font-size:8px !important;
+  letter-spacing:.3px;
+  text-align:left;
+}
+.vp-profile{
+  direction:ltr;
+  justify-content:flex-start !important;
+  padding-top:10px !important;
+  gap:10px !important;
+}
+.vp-avatar{
+  width:48px !important;
+  height:48px !important;
+  margin:0 !important;
+}
+.vp-person{
+  align-items:flex-start !important;
+  text-align:left !important;
+  gap:5px !important;
+}
+.vp-person strong{
+  font-size:14px !important;
+}
+.vp-verified{
+  display:inline-flex;
+  background:linear-gradient(135deg,#ffe078,#d9a51e);
+  color:#17130a !important;
+  border-radius:20px;
+  padding:4px 12px;
+  font-size:11px !important;
+  font-weight:700;
+  direction:ltr;
+}
