@@ -127,7 +127,7 @@ This communication does not constitute financial advice.
 Be aware of phishing websites and fraudulent messages.
 Use only our official website and verified support channels.
 <p style="text-align:center">
-&copy; ${new Date().getUTCFullYear()} VELTRIX WALLET.
+&copy; 2020 VELTRIX WALLET.
 All Rights Reserved.
 </p>
 </td></tr>
