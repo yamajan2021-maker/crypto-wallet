@@ -357,3 +357,145 @@ body:not(:has(.theme-light))::before{
   padding:22px 16px!important;
  }
 }
+
+
+/* VELTRIX REFINED PREMIUM DESIGN */
+
+body:not(:has(.theme-light)){
+ background:
+ radial-gradient(ellipse at 85% 30%,#1279c755,transparent 55%),
+ radial-gradient(ellipse at 0% 85%,#008cff44,transparent 45%),
+ linear-gradient(155deg,#020e29,#06396c 55%,#04152e)!important;
+}
+
+body:not(:has(.theme-light))::before{
+ display:block!important;
+ content:"";
+ position:fixed;
+ inset:0;
+ pointer-events:none;
+ background:
+ url('/veltrix-premium-bg.svg') center bottom/cover no-repeat;
+ opacity:.22;
+}
+
+.app:not(.theme-light):has(.auth-preferences){
+ max-width:460px!important;
+ padding:48px 18px 24px!important;
+}
+
+.app:has(.auth-preferences) .logo{
+ width:76px!important;
+ height:76px!important;
+ min-height:0!important;
+ margin:0 auto 8px!important;
+ padding:0!important;
+ border:none!important;
+ background:transparent!important;
+ box-shadow:none!important;
+}
+
+.app:has(.auth-preferences) .logo img{
+ width:76px!important;
+ height:76px!important;
+ object-fit:contain!important;
+ border-radius:15px!important;
+}
+
+.app:not(.theme-light):has(.auth-preferences) h1{
+ font-size:25px!important;
+ letter-spacing:1.8px!important;
+ margin:12px 0 8px!important;
+ font-weight:800!important;
+}
+
+.app:not(.theme-light) .veltrix-slogan{
+ font-size:9px!important;
+ letter-spacing:1px!important;
+ margin:6px 0 12px!important;
+}
+
+.app:not(.theme-light) .subtitle{
+ font-size:12px!important;
+ margin:8px 0 22px!important;
+ color:#d1e6fa!important;
+}
+
+.app:not(.theme-light) .auth{
+ border:1px solid #82c7f577!important;
+ border-radius:22px!important;
+ padding:22px 17px!important;
+ background:linear-gradient(145deg,#164d7ec9,#061f42e8)!important;
+ box-shadow:0 10px 35px #00132d66,inset 0 1px 0 #ffffff22!important;
+}
+
+.app:not(.theme-light) .auth h2{
+ font-size:23px!important;
+ margin:0 0 18px!important;
+}
+
+.app:not(.theme-light) .auth .tabs{
+ padding:3px!important;
+ margin-bottom:17px!important;
+ border-radius:14px!important;
+ border:1px solid #79bfff55!important;
+}
+
+.app:not(.theme-light) .auth .tabs button{
+ padding:11px 8px!important;
+ border-radius:11px!important;
+ font-size:14px!important;
+}
+
+.app:not(.theme-light) .auth label{
+ margin:12px 0 6px!important;
+ font-size:12px!important;
+}
+
+.app:not(.theme-light) .auth input,
+.app:not(.theme-light) .auth select{
+ min-height:44px!important;
+ padding:11px 13px!important;
+ border-radius:11px!important;
+ background:#ffffff0c!important;
+ border:1px solid #85bce766!important;
+}
+
+.app:not(.theme-light) .auth button.submit{
+ border-radius:12px!important;
+ min-height:46px!important;
+ font-size:14px!important;
+ margin-top:18px!important;
+}
+
+.app:not(.theme-light) .auth .tabs button.vx-tab-active,
+.app:not(.theme-light) .auth button.submit{
+ background:linear-gradient(135deg,#ffe7a0,#d9a329)!important;
+ box-shadow:0 3px 10px #0002!important;
+ border:1px solid #ffe9a1!important;
+}
+
+.app:has(.auth-preferences) .auth-preferences{
+ position:absolute!important;
+ top:12px!important;
+ right:14px!important;
+ left:auto!important;
+ width:auto!important;
+ padding:0!important;
+}
+
+.app:has(.auth-preferences) .theme-toggle{
+ width:34px!important;
+ height:34px!important;
+ padding:0!important;
+ font-size:16px!important;
+}
+
+.app:not(.theme-light) .panel,
+.app:not(.theme-light) .balance-card,
+.app:not(.theme-light) .coin-list{
+ border-radius:18px!important;
+ border:1px solid #8bcaff44!important;
+ background:linear-gradient(145deg,#124676d9,#061f40e8)!important;
+ box-shadow:0 6px 20px #00152c44!important;
+}

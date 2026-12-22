@@ -1170,20 +1170,11 @@ function logout(){
   </main>;  if(!token)return <main className={"app theme-"+userTheme} dir={pageDirection}>
 
 
-    <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <span className="veltrix-crown">♛</span><b>V</b></>}</div>
+    <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <img className="vx-official-logo" src="/veltrix-email-logo.png" alt="VELTRIX WALLET"/></>}</div>
     <h1>{siteSettings.siteName||"VELTRIX WALLET"}</h1>
     <p className="veltrix-slogan">ASSET SECURITY, FINANCIAL FREEDOM.</p>
     <div className="auth-preferences">
-<select className="vx-auth-language"
-  aria-label="Language"
-  value={language}
-  onChange={e=>setLanguage(e.target.value)}>
-  {VELTRIX_LANGUAGES.map(item=>
-    <option key={item.code} value={item.code}>
-      {item.name}
-    </option>
-  )}
-</select>
+
 <button type="button" className="theme-toggle" onClick={()=>setUserTheme(userTheme==='dark'?'light':'dark')} title={userTheme==='dark'?'Light mode':'Dark mode'}>{userTheme==='dark'?'🌙':'☀️'}</button></div>
     <p className="subtitle">{({en:"Your Digital Wallet",fa:"کیف پول دیجیتال شما",ps:"ستاسو ډیجیټل بټوه",ar:"محفظتك الرقمية",ur:"آپ کا ڈیجیٹل والٹ",tr:"Dijital Cüzdanınız",ru:"Ваш цифровой кошелёк",zh:"您的数字钱包"})[language]}</p>
     {adminStep>0?<section className="auth">
