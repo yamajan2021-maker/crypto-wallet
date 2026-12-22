@@ -19,7 +19,7 @@ zh:['安装官方应用','下载安卓应用','暂不安装']
 
 export default function InstallApp({language='en'}){
 const [show,setShow]=useState(false);
-const t=labels[language]||labels.en;
+const t=labels.en;
 
 useEffect(()=>{
 if(Capacitor.isNativePlatform())return;
@@ -47,7 +47,7 @@ return <div className="vx-install-overlay">
 <section className="vx-install-card"
 role="dialog" aria-modal="true"
 aria-labelledby="vx-install-title"
-dir={['fa','ps','ar','ur'].includes(language)?'rtl':'ltr'}>
+dir="ltr">
 <button className="vx-install-x" onClick={close}
 aria-label={t[2]}>×</button>
 <img src="/veltrix-email-logo.png" alt="VELTRIX WALLET"/>
