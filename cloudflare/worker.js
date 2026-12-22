@@ -831,19 +831,41 @@ if (method === 'POST' && path === '/api/login') {
   }
 
   if (method === 'PUT' && path === '/api/profile') {
-    const auth = await requireUser(req, env);
-    if (auth.error) return auth.error;
-    const body = await readBody(req);
-    if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
+    const auth=await requireUser(req,env);
+    if(auth.error)return auth.error;
+    const body=await readBody(req);
+    if(!body)return json({message:'اطلاعات نامعتبر است.'},400);
 
-    const user = auth.user;
-    const name = String(body.name || '').trim().slice(0, 80);
-    const photo = String(body.profilePhoto || '').slice(0, 500000);
-    if (name.length >= 2) user.name = name;
-    if (photo) user.profilePhoto = photo;
-    await saveUser(DB, user);
+    const user=auth.user;
+    const name=String(body.name||'').trim().slice(0,80);
+    const photo=String(body.profilePhoto||'').slice(0,500000);
+    const theme=body.theme;
 
-    return json({ message: 'پروفایل به‌روز شد.', user: publicUser(user) });
+    if(name.length>=2){
+      await DB.prepare('UPDATE users SET name=? WHERE id=?')
+        .bind(name,user.id).run();
+    }
+
+    if(photo){
+      await DB.prepare('UPDATE users SET profile_photo=? WHERE id=?')
+        .bind(photo,user.id).run();
+    }
+
+    if(theme==='dark'||theme==='light'){
+      await DB.prepare(`
+        UPDATE users
+        SET extra_json=json_set(
+          COALESCE(NULLIF(extra_json,''),'{}'),
+          '$.theme',?
+        ) WHERE id=?
+      `).bind(theme,user.id).run();
+    }
+
+    const updated=await findUser(DB,user.id);
+    return json({
+      message:'پروفایل به‌روز شد.',
+      user:publicUser(updated)
+    });
   }
 
   if (method === 'POST' && path === '/api/kyc') {

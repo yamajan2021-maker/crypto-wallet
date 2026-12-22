@@ -1541,7 +1541,26 @@ function logout(){
       </div>
     </section>}
 
-    {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2><details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{t("accountGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><form onSubmit={saveProfile}>
+    {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2><details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{t("accountGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="vx-profile-info">
+        {[
+          ['اسم / First name',user?.firstName||user?.name],
+          ['تخلص / Last name',user?.surname],
+          ['کشور / Country',user?.country?countryLabel(user.country):''],
+          ['ولایت / Province',user?.province],
+          ['شماره موبایل / Mobile',user?.mobile],
+          ['ایمیل / Email',user?.email],
+          ['کد دعوت / Referral code',user?.referralCode]
+        ].map(([label,value])=>
+          <div className="vx-profile-row" key={label}>
+            <small>{label}</small>
+            <strong dir="auto">{value||'—'}</strong>
+          </div>
+        )}
+        <small>{language==='fa'?
+          'شماره موبایل با پیامک تأیید نشده است. برای اصلاح اطلاعات هویتی با پشتیبانی تماس بگیرید.':
+          'Mobile number is not SMS verified. Contact support to correct identity information.'}</small>
+      </div>
+      <form onSubmit={saveProfile}>
         <label>{t("displayName")}</label>
         <input value={profileName} onChange={e=>setProfileName(e.target.value)} minLength={2} maxLength={80} required autoComplete="name"/>
         <label>{t("profilePhoto")}</label>
