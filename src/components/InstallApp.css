@@ -43,3 +43,37 @@ display:block;width:100%;padding:15px;
 background:transparent!important;
 color:#bbb;border:0;cursor:pointer;
 }
+
+.vx-app-download-card {
+  background: linear-gradient(145deg,#181818,#080808);
+  border: 1px solid #b99a43;
+  border-radius: 18px;
+  padding: 20px;
+  margin: 16px 0;
+  text-align: center;
+  color: #fff;
+  direction: ltr;
+}
+.vx-app-download-card img {
+  width: 76px;
+  height: 76px;
+  border-radius: 16px;
+}
+.vx-app-download-card h3 {
+  color: #d4af37;
+  margin: 10px 0;
+}
+.vx-app-download-card p {
+  color: #aaa;
+  font-size: 13px;
+}
+.vx-app-download-card a {
+  display: block;
+  background: linear-gradient(135deg,#f5d77b,#b58b30);
+  color: #111;
+  padding: 14px;
+  border-radius: 12px;
+  margin-top: 15px;
+  font-weight: bold;
+  text-decoration: none;
+}

@@ -1820,7 +1820,19 @@ function logout(){
       </div>
     </section>}
 
-    {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2><details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{t("accountGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="vx-profile-info">
+    {page==='تنظیمات'&&<section className="panel vs-settings"><h2>{t("settingsTitle")}</h2>
+{!Capacitor.isNativePlatform() && (
+  <div className="vx-app-download-card">
+    <img src="/veltrix-email-logo.png"
+         alt="VELTRIX WALLET"/>
+    <h3>Official VELTRIX App</h3>
+    <p>Android · Version 1.0</p>
+    <a href="https://github.com/yamajan2021-maker/crypto-wallet/releases/latest/download/VELTRIX-WALLET-v1.0.apk">
+      ↓ Download Android App
+    </a>
+  </div>
+)}
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="7" r="4"/><path d="M4 22v-3a8 8 0 0 1 16 0v3"/></svg><span>{t("accountGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="vx-profile-info">
         {[
           [t("firstName"),user?.firstName||user?.name],
           [t("lastName"),user?.surname],
