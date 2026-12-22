@@ -1,3 +1,6 @@
+import {
+  startRegistration,startAuthentication
+} from '@simplewebauthn/browser';
 import React,{useEffect,useState,useRef} from 'react';
 import { VELTRIX_TRANSLATIONS } from './translations.js';
 import './App.css';
@@ -242,6 +245,66 @@ export default function App(){
       setMessage((e.message||'خطا در دریافت اطلاعات حساب')+' | مسیر: '+(e.path||'نامشخص')+' | کد: '+(e.status||'نامشخص'));
     });
   },[token]);
+
+
+  const [passkeyPassword,setPasskeyPassword]=useState('');
+  async function managePasskey(remove=false){
+    if(!window.PublicKeyCredential){
+      setMessage('مرورگر از Passkey پشتیبانی نمی‌کند.');
+      return;
+    }
+    const current=passkeyPassword;
+    if(!current){
+      setMessage('رمز فعلی را وارد کنید.');
+      return;
+    }
+    setPasskeyPassword('');
+    setBusy(true);
+    try{
+      const post=(path,data)=>request(path,token,{
+        method:'POST',body:JSON.stringify(data)
+      });
+      if(remove){
+        const d=await post('/passkey/remove',{password:current});
+        setMessage(d.message);
+        return;
+      }
+      const d=await post('/passkey/register-options',{password:current});
+      const response=await startRegistration({optionsJSON:d.options});
+      const result=await post('/passkey/register-verify',{
+        id:d.id,response
+      });
+      setMessage(result.message);
+    }catch(e){setMessage(e.message);}
+    finally{setBusy(false);}
+  }
+
+  async function biometricLogin(){
+    if(!email.trim()){
+      setMessage('ابتدا ایمیل حساب را وارد کنید.');
+      return;
+    }
+    if(!window.PublicKeyCredential){
+      setMessage('مرورگر از Passkey پشتیبانی نمی‌کند.');
+      return;
+    }
+    setBusy(true);
+    try{
+      const post=(path,data)=>request(path,'',{
+        method:'POST',body:JSON.stringify(data)
+      });
+      const d=await post('/passkey/login-options',{email});
+      const response=await startAuthentication({optionsJSON:d.options});
+      const result=await post('/passkey/login-verify',{
+        email,id:d.id,response
+      });
+      setToken(result.token);
+      setUser(result.user);
+      setName(result.user.name||'');
+      setMessage(result.message);
+    }catch(e){setMessage(e.message);}
+    finally{setBusy(false);}
+  }
 
   async function auth(e){
     e.preventDefault();setBusy(true);setMessage('در حال بررسی...');
@@ -854,7 +917,8 @@ function logout(){
           <input type="password" minLength="8" value={password} onChange={e=>setPassword(e.target.value)} required/>
           <button className="submit" disabled={busy}>{busy?at(8):mode==='register'?at(9):at(10)}</button>
         </form>}
-        {mode==='login'&&<button type="button" className="logout forgot-password" onClick={()=>{setForgotStep(1);setMessage('');}}>{t("forgotPasswordButton")}</button>}
+        {mode==='login'&&<button type="button" className="vs-action" disabled={busy} onClick={biometricLogin}>{language==='fa'?'ورود بیومتریک':'Sign in with Passkey'}</button>}
+{mode==='login'&&<button type="button" className="logout forgot-password" onClick={()=>{setForgotStep(1);setMessage('');}}>{t("forgotPasswordButton")}</button>}
       </> : forgotStep===1 ? <>
         <h2>{t("forgotPasswordTitle")}</h2>
         <form onSubmit={sendResetCode}>
@@ -1212,7 +1276,13 @@ function logout(){
           <button className="submit" type="submit" disabled={changingPassword}>
             {changingPassword?'در حال تغییر...':'تغییر رمز عبور'}
           </button>
-        </form><p className="vs-pending">{language==="fa"?'ورود دومرحله\u200cای — هنوز فعال نیست':'Two-factor authentication — not available'}</p><p className="vs-pending">{language==="fa"?'ورود بیومتریک — هنوز فعال نیست':'Biometric login — not available'}</p></div></details>
+        </form><p className="vs-pending">{language==="fa"?'ورود دومرحله\u200cای — هنوز فعال نیست':'Two-factor authentication — not available'}</p><input type="password"
+  value={passkeyPassword}
+  autoComplete="current-password"
+  placeholder={language==='fa'?'رمز فعلی حساب':'Current password'}
+  onChange={e=>setPasskeyPassword(e.target.value)}/>
+<button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(false)}>{language==='fa'?'فعال‌سازی بیومتریک':'Enable Passkey'}</button>
+<button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(true)}>{language==='fa'?'حذف Passkey':'Remove Passkeys'}</button></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>{t("appearanceGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><button type="button" className="vs-action" onClick={()=>toggleUserTheme("dark")}>{language==="fa"?"حالت تاریک":"Dark mode"}</button><button type="button" className="vs-action" onClick={()=>toggleUserTheme("light")}>{language==="fa"?"حالت روشن":"Light mode"}</button></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>{t("notificationsGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-pending">{language==="fa"?'اعلان معاملات — هنوز فعال نیست':'Trade alerts — not available'}</p><p className="vs-pending">{language==="fa"?'اعلان واریز — هنوز فعال نیست':'Deposit alerts — not available'}</p><p className="vs-pending">{language==="fa"?'اعلان برداشت — هنوز فعال نیست':'Withdrawal alerts — not available'}</p></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v3"/></svg><span>{t("privacyGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><label className="vs-switch"><span>{t("hideHomeBalance")}</span><input type="checkbox" checked={hideBalance} onChange={e=>setHideBalance(e.target.checked)}/></label><p className="vs-pending">{language==="fa"?'کنترل نمایش پروفایل — هنوز فعال نیست':'Profile visibility — not available'}</p></div></details>

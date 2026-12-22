@@ -1,3 +1,7 @@
+import {
+  passkeyOptions, verifyPasskey,
+  loginOptions, verifyPasskeyLogin
+} from './passkeys.js';
 import { randomInt, createHmac } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 
@@ -570,7 +574,153 @@ async function handleApi(req, env) {
     return json({message:'رمز عبور تغییر کرد.'});
   }
 
-  if (method === 'POST' && path === '/api/login') {
+
+if (method === 'POST' && path.startsWith('/api/passkey/')) {
+  if (new URL(req.url).origin !== 'https://veltrixwallet.net' ||
+      req.headers.get('Origin') !== 'https://veltrixwallet.net') {
+    return json({message:'Invalid origin'},403);
+  }
+
+  const body = await readBody(req);
+  if (!body) return json({message:'درخواست نامعتبر'},400);
+
+  const fail = () => json({
+    message:'تأیید Passkey موفق نشد.'
+  },401);
+
+  const action = path.slice('/api/passkey/'.length);
+  const registration = ['register-options','register-verify','remove'].includes(action);
+
+  let user;
+  if (registration) {
+    const auth = await requireUser(req,env);
+    if (auth.error) return auth.error;
+    user = auth.user;
+  } else {
+    user = await findEmail(DB,String(body.email||'').trim().toLowerCase());
+  }
+
+  if (!user || ['blocked','suspended'].includes(user.status))
+    return fail();
+
+  const sv = Number(user.sessionVersion||0);
+
+  if (action === 'register-options' || action === 'remove') {
+    if (!await bcrypt.compare(String(body.password||''),user.passwordHash||''))
+      return fail();
+  }
+
+  if (action === 'remove') {
+    await DB.batch([
+      DB.prepare('DELETE FROM user_passkeys WHERE user_id=?').bind(user.id),
+      DB.prepare('DELETE FROM passkey_challenges WHERE user_id=?').bind(user.id)
+    ]);
+    return json({message:'Passkey حذف شد.'});
+  }
+
+  if (action === 'register-options' || action === 'login-options') {
+    const rows = await DB.prepare(
+      'SELECT credential_id FROM user_passkeys WHERE user_id=?'
+    ).bind(user.id).all();
+
+    const purpose = registration?'register':'login';
+    if (!registration && !rows.results.length) return fail();
+
+    const options = registration
+      ? await passkeyOptions(user,rows.results)
+      : await loginOptions(rows.results);
+
+    const id = crypto.randomUUID();
+
+    await DB.batch([
+      DB.prepare('DELETE FROM passkey_challenges WHERE expires_at<=?').bind(Date.now()),
+      DB.prepare(`INSERT INTO passkey_challenges
+        (id,user_id,challenge,purpose,session_version,expires_at)
+        VALUES(?,?,?,?,?,?)`).bind(
+          id,user.id,options.challenge,purpose,sv,Date.now()+120000
+        )
+    ]);
+
+    return json({id,options});
+  }
+
+  if (!['register-verify','login-verify'].includes(action))
+    return json({message:'مسیر نامعتبر'},404);
+
+  const purpose = registration?'register':'login';
+
+  const challenge = await DB.prepare(
+    `DELETE FROM passkey_challenges
+     WHERE id=? AND user_id=? AND purpose=?
+     AND session_version=? AND expires_at>?
+     RETURNING challenge`
+  ).bind(String(body.id||''),user.id,purpose,sv,Date.now()).first();
+
+  if (!challenge) return fail();
+
+  try {
+    if (registration) {
+      const result = await verifyPasskey(body.response,challenge.challenge);
+      if (!result.verified || !result.registrationInfo) return fail();
+
+      const credential = result.registrationInfo.credential;
+
+      await DB.prepare(
+        `INSERT INTO user_passkeys
+        (credential_id,user_id,public_key,counter,transports,created_at)
+        VALUES(?,?,?,?,?,?)`
+      ).bind(
+        credential.id,user.id,
+        btoa(String.fromCharCode(...credential.publicKey)),
+        credential.counter,
+        JSON.stringify(credential.transports||[]),
+        Date.now()
+      ).run();
+
+      return json({message:'Passkey ثبت شد.'});
+    }
+
+    const credential = await DB.prepare(
+      'SELECT * FROM user_passkeys WHERE credential_id=? AND user_id=?'
+    ).bind(String(body.response?.id||''),user.id).first();
+
+    if (!credential) return fail();
+
+    const result = await verifyPasskeyLogin(
+      body.response,challenge.challenge,credential
+    );
+
+    if (!result.verified) return fail();
+
+    const updated = await DB.prepare(
+      `UPDATE user_passkeys SET counter=?,last_used_at=?
+       WHERE credential_id=? AND user_id=? AND counter=?`
+    ).bind(
+      result.authenticationInfo.newCounter,Date.now(),
+      credential.credential_id,user.id,credential.counter
+    ).run();
+
+    if (updated.meta.changes!==1) return fail();
+
+    const current = await findUser(DB,user.id);
+    if (!current || ['blocked','suspended'].includes(current.status)
+        || Number(current.sessionVersion||0)!==sv) return fail();
+
+    const token = await signToken({
+      sub:current.id,role:'user',sv
+    },env.JWT_SECRET,604800);
+
+    return json({
+      message:'ورود موفق بود.',
+      token,user:publicUser(current)
+    });
+
+  } catch {
+    return fail();
+  }
+}
+
+if (method === 'POST' && path === '/api/login') {
     const body = await readBody(req);
     if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
 
@@ -1360,7 +1510,7 @@ export default {
 ];
 
 if (req.method === 'POST' &&
-    protectedPaths.includes(url.pathname)) {
+    (protectedPaths.includes(url.pathname) || url.pathname.startsWith('/api/passkey/'))) {
   const ip = req.headers.get('CF-Connecting-IP') || 'unknown';
   const result = await env.AUTH_LIMITER.limit({key: ip});
   if (!result.success) {
