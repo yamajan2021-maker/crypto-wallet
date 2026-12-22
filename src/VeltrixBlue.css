@@ -1,0 +1,163 @@
+
+body:not(:has(.theme-light)){
+ background:
+ radial-gradient(ellipse at 0% 20%,#00bfff55,transparent 45%),
+ radial-gradient(ellipse at 100% 80%,#008dff66,transparent 48%),
+ linear-gradient(145deg,#03152f,#063b73 55%,#075f9e)!important;
+ background-attachment:fixed!important;
+ color:#f1f7ff;
+}
+
+body:not(:has(.theme-light))::before{
+ content:"";
+ position:fixed;
+ inset:0;
+ pointer-events:none;
+ background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 80 75'%3E%3Cpath d='M13 12L26 23L40 6L54 23L67 12L61 31H19Z' fill='%238bcfff'/%3E%3Cpath d='M18 38H30L40 59L50 38H62L40 73Z' fill='%238bcfff'/%3E%3C/svg%3E");
+ background-repeat:no-repeat;
+ background-position:right center;
+ background-size:min(65vw,520px);
+ opacity:.12;
+}
+
+.app:not(.theme-light){
+ position:relative;
+ background:transparent!important;
+ color:#f1f7ff;
+}
+
+.app:not(.theme-light) .auth,
+.app:not(.theme-light) .panel{
+ background:linear-gradient(145deg,#174d83c9,#08294de8)!important;
+ border:1px solid #8acbff66!important;
+ border-radius:24px;
+ box-shadow:0 12px 36px #00152c55;
+ backdrop-filter:blur(12px);
+}
+
+.app:not(.theme-light) .balance-card{
+ background:linear-gradient(135deg,#0c5799,#06254d)!important;
+ border:1px solid #81c8ff66!important;
+}
+
+.app:not(.theme-light) .coin-list{
+ background:#08294dbb!important;
+}
+
+.app:not(.theme-light) input,
+.app:not(.theme-light) select,
+.app:not(.theme-light) textarea{
+ background:#ffffff0e!important;
+ border-color:#92caff66!important;
+ color:#f1f7ff!important;
+}
+
+.app:not(.theme-light) select option{
+ background:#10345d!important;
+ color:white!important;
+}
+
+.app:not(.theme-light) input::placeholder{
+ color:#a7c5df;
+}
+
+.app:not(.theme-light) h1{
+ color:#f6d36b!important;
+ text-shadow:0 2px 12px #0006;
+}
+
+.app:not(.theme-light) .auth h2{
+ color:#ffe18a!important;
+ text-align:center;
+ margin:8px 0 24px;
+}
+
+.app:not(.theme-light) .auth label{
+ color:#e4f1ff!important;
+}
+
+.app:not(.theme-light) .subtitle{
+ color:#c7e3ff!important;
+}
+
+.auth .tabs{
+ display:flex;
+ gap:6px;
+ padding:5px;
+ border-radius:16px;
+}
+
+.app:not(.theme-light) .auth .tabs{
+ background:#061f3f!important;
+ border:1px solid #8acbff44;
+}
+
+.app:not(.theme-light) .auth .tabs button{
+ background:transparent!important;
+ color:#e9f4ff!important;
+ border:1px solid transparent!important;
+ border-radius:12px;
+ flex:1;
+}
+
+.app:not(.theme-light) .auth .tabs button.vx-tab-active,
+.app.theme-light .auth .tabs button.vx-tab-active,
+.app .auth .submit{
+ background:linear-gradient(135deg,#fff0a6,#dca529)!important;
+ color:#15120a!important;
+ border:1px solid #ffe59a!important;
+ font-weight:800;
+}
+
+.vx-auth-language{
+ width:auto!important;
+ max-width:130px;
+ padding:8px 12px!important;
+ border-radius:12px!important;
+ font-size:13px!important;
+}
+
+.vx-auth-switch{
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ flex-wrap:wrap;
+ gap:8px;
+ margin:18px 0;
+ font-size:14px;
+}
+
+.vx-auth-switch button{
+ width:auto!important;
+ background:transparent!important;
+ border:none!important;
+ color:#ffd56a!important;
+ padding:5px!important;
+ font-weight:800;
+}
+
+.theme-light .vx-auth-switch button{
+ color:#07559b!important;
+}
+
+.app:not(.theme-light).dashboard > .bottom-nav{
+ background:#061d39f5!important;
+ border-top:1px solid #75baff55!important;
+}
+
+.app:not(.theme-light) .topbar{
+ background:#082b50aa!important;
+}
+
+.app:not(.theme-light) .vs-group{
+ background:#0a345b77!important;
+ border-color:#83c5ff44!important;
+}
+
+.app:not(.theme-light) .vs-group summary{
+ color:#f1f7ff!important;
+}
+
+.app:not(.theme-light) .vs-group summary svg{
+ color:#e9c45f!important;
+}

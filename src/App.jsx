@@ -33,6 +33,7 @@ import {
 import React,{useEffect,useState,useRef} from 'react';
 import { VELTRIX_TRANSLATIONS } from './translations.js';
 import './App.css';
+import './VeltrixBlue.css';
 import MarketChart from './MarketChart.jsx';
 
 const VELTRIX_LANGUAGES = [
@@ -1172,7 +1173,18 @@ function logout(){
     <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <span className="veltrix-crown">♛</span><b>V</b></>}</div>
     <h1>{siteSettings.siteName||"VELTRIX WALLET"}</h1>
     <p className="veltrix-slogan">ASSET SECURITY, FINANCIAL FREEDOM.</p>
-    <div className="auth-preferences"><button type="button" className="theme-toggle" onClick={()=>setUserTheme(userTheme==='dark'?'light':'dark')} title={userTheme==='dark'?'Light mode':'Dark mode'}>{userTheme==='dark'?'🌙':'☀️'}</button></div>
+    <div className="auth-preferences">
+<select className="vx-auth-language"
+  aria-label="Language"
+  value={language}
+  onChange={e=>setLanguage(e.target.value)}>
+  {VELTRIX_LANGUAGES.map(item=>
+    <option key={item.code} value={item.code}>
+      {item.name}
+    </option>
+  )}
+</select>
+<button type="button" className="theme-toggle" onClick={()=>setUserTheme(userTheme==='dark'?'light':'dark')} title={userTheme==='dark'?'Light mode':'Dark mode'}>{userTheme==='dark'?'🌙':'☀️'}</button></div>
     <p className="subtitle">{({en:"Your Digital Wallet",fa:"کیف پول دیجیتال شما",ps:"ستاسو ډیجیټل بټوه",ar:"محفظتك الرقمية",ur:"آپ کا ڈیجیٹل والٹ",tr:"Dijital Cüzdanınız",ru:"Ваш цифровой кошелёк",zh:"您的数字钱包"})[language]}</p>
     {adminStep>0?<section className="auth">
       <h2>{adminStep===1?'مرحله اول مدیریت':'مرحله دوم مدیریت'}</h2>
@@ -1194,8 +1206,8 @@ function logout(){
       {forgotStep===0 ? <>
         <h2>{mode==='register'?at(2):at(3)}</h2>
 <div className="tabs">
-          <button onClick={()=>{setMode('register');setRegisterStep(0);setRegisterCode('');setMessage('');}}>{at(0)}</button>
-          <button onClick={()=>{setMode('login');setRegisterStep(0);setRegisterCode('');setMessage('');}}>{at(1)}</button>
+          <button className={mode==='register'?"vx-tab-active":""} onClick={()=>{setMode('register');setRegisterStep(0);setRegisterCode('');setMessage('');}}>{at(0)}</button>
+          <button className={mode==='login'?"vx-tab-active":""} onClick={()=>{setMode('login');setRegisterStep(0);setRegisterCode('');setMessage('');}}>{at(1)}</button>
         </div>
 
         {mode==='register'&&registerStep===1 ? <>
@@ -1272,9 +1284,53 @@ function logout(){
           <input type="email" value={email} onChange={e=>setEmail(e.target.value)} required/>
           <label>{at(7)}</label>
           <input type="password" minLength="8" value={password} onChange={e=>setPassword(e.target.value)} required/>
-          <button className="submit" disabled={busy}>{busy?at(8):mode==='register'?at(9):at(10)}</button>
+          <button className="submit" disabled={busy}>{
+busy?at(8):mode==='register'?(({
+en:"Continue Registration",
+fa:"ادامه ثبت‌نام",
+ps:"ثبت نام ته دوام ورکړئ",
+ar:"متابعة التسجيل",
+ur:"رجسٹریشن جاری رکھیں",
+tr:"Kayda Devam Et",
+ru:"Продолжить регистрацию",
+zh:"继续注册"
+})[language]||"Continue Registration"):at(10)
+}</button>
         </form>}
-        {mode==='login'&&<button type="button" className="vs-action" disabled={busy} onClick={biometricLogin}>{language==='fa'?'ورود بیومتریک':'Sign in with Passkey'}</button>}
+
+{registerStep===0 && (
+<div className="vx-auth-switch">
+<span>{(mode==='register'?({
+en:"Already have an account?",
+fa:"قبلاً حساب دارید؟",
+ps:"مخکې حساب لرئ؟",
+ar:"هل لديك حساب بالفعل؟",
+ur:"پہلے سے اکاؤنٹ ہے؟",
+tr:"Zaten hesabınız var mı?",
+ru:"Уже есть аккаунт?",
+zh:"已有账户？"
+}):({
+en:"Don't have an account?",
+fa:"حساب ندارید؟",
+ps:"حساب نه لرئ؟",
+ar:"ليس لديك حساب؟",
+ur:"اکاؤنٹ نہیں ہے؟",
+tr:"Hesabınız yok mu?",
+ru:"Нет аккаунта?",
+zh:"还没有账户？"
+}))[language] || (mode==='register'?
+"Already have an account?":"Don't have an account?")}</span>
+<button type="button" onClick={()=>{
+setMode(mode==='register'?'login':'register');
+setRegisterStep(0);
+setRegisterCode('');
+setMessage('');
+}}>
+{mode==='register'?at(1):at(0)}
+</button>
+</div>
+)}
+{mode==='login'&&<button type="button" className="vs-action" disabled={busy} onClick={biometricLogin}>{language==='fa'?'ورود بیومتریک':'Sign in with Passkey'}</button>}
 {mode==='login'&&<button type="button" className="logout forgot-password" onClick={()=>{setForgotStep(1);setMessage('');}}>{t("forgotPasswordButton")}</button>}
       </> : forgotStep===1 ? <>
         <h2>{t("forgotPasswordTitle")}</h2>
