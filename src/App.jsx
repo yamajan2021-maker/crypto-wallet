@@ -1889,7 +1889,35 @@ function logout(){
 />
 </div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v3"/></svg><span>{t("privacyGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><label className="vs-switch"><span>{t("hideHomeBalance")}</span><input type="checkbox" checked={hideBalance} onChange={e=>setHideBalance(e.target.checked)}/></label><p className="vs-pending">{t("privacyUnavailable")}</p></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 12h4v7H3zM17 12h4v7h-4zM17 19l-3 3h-3"/></svg><span>{t("supportGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><a className="vs-action" href="mailto:support@veltrixwallet.net">{t("contactSupport")}</a><p className="vs-pending">{t("faqSoon")}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 12h4v7H3zM17 12h4v7h-4zM17 19l-3 3h-3"/></svg><span>{t("supportGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="vx-support">
+  <div className="vx-support-brand">
+    <strong>VELTRIX WALLET</strong>
+    <small>{t("supportHours24")}</small>
+  </div>
+  <a className="vx-support-link"
+     href="https://wa.me/12767399089"
+     target="_blank" rel="noopener noreferrer">
+    <span className="vx-support-icon vx-wa">WA</span>
+    <span><strong>WhatsApp</strong>
+    <small dir="ltr">+1 276 739 9089</small></span>
+  </a>
+  <a className="vx-support-link"
+     href="https://t.me/VeltrixWalletSupport"
+     target="_blank" rel="noopener noreferrer">
+    <span className="vx-support-icon vx-tg">TG</span>
+    <span><strong>Telegram</strong>
+    <small dir="ltr">@VeltrixWalletSupport</small></span>
+  </a>
+  <a className="vx-support-link"
+     href="mailto:support@veltrixwallet.net">
+    <span className="vx-support-icon">✉</span>
+    <span><strong>{t("supportEmail")}</strong>
+    <small dir="ltr">support@veltrixwallet.net</small></span>
+  </a>
+  <p className="vx-support-note">
+    {t("supportSecurity")}
+  </p>
+</div></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/></svg><span>{t("aboutGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-item">{language==="fa"?'VELTRIX WALLET':'VELTRIX WALLET'}</p><p className="vs-item">{t("brandSlogan")}</p><p className="vs-pending">{t("termsUnavailable")}</p></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4" ry="10"/><path d="M2 12h20"/></svg><span>{t("languageGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><div className="account-language"><label>{t("selectLanguage")}</label><select className="language-select" aria-label={t("selectLanguage")} value={language} onChange={e=>setLanguage(e.target.value)}>{VELTRIX_LANGUAGES.map(item=><option key={item.code} value={item.code}>{item.name}</option>)}</select></div></div></details><button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
 
