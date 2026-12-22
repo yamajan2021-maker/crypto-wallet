@@ -1024,60 +1024,6 @@ if (method === 'POST' && path === '/api/login') {
     },201);
   }
 
-  if (method === 'GET' && path === '/api/dashboard-notices') {
-    const auth=await requireUser(req,env);
-    if(auth.error)return auth.error;
-
-    const uid=auth.user.id;
-    const notices=[];
-    let verifiedName='';
-
-    const rows=await DB.prepare(
-      'SELECT data_json FROM kyc_submissions WHERE user_id=?'
-    ).bind(uid).all();
-
-    const submissions=(rows.results||[])
-      .map(r=>JSON.parse(r.data_json))
-      .sort((a,b)=>String(b.reviewedAt||b.createdAt||'')
-        .localeCompare(String(a.reviewedAt||a.createdAt||'')));
-
-    if(auth.user.kycStatus==='verified'){
-      verifiedName=submissions.find(x=>x.status==='approved')?.fullName||'';
-    }
-
-    const groups=[
-      ['kyc',submissions,'احراز هویت','Identity verification'],
-      ['deposit',await getUserItems(DB,'deposits',uid),'واریز','Deposit'],
-      ['withdrawal',await getUserItems(DB,'withdrawals',uid),'برداشت','Withdrawal']
-    ];
-
-    const labels={
-      pending:['در انتظار بررسی','Pending'],
-      approved:['تأیید شد','Approved'],
-      rejected:['رد شد','Rejected'],
-      completed:['تکمیل شد','Completed'],
-      credited:['به موجودی اضافه شد','Credited'],
-      broadcast:['ارسال به شبکه','Broadcast']
-    };
-
-    for(const [kind,items,fa,en] of groups){
-      for(const item of items){
-        const status=labels[item.status];
-        if(!status)continue;
-        notices.push({
-          id:kind+':'+item.id+':'+item.status,
-          fa:fa+' — '+status[0],
-          en:en+' — '+status[1],
-          date:item.reviewedAt||item.updatedAt||item.createdAt||null
-        });
-      }
-    }
-
-    notices.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
-
-    return json({verifiedName,notices:notices.slice(0,50)});
-  }
-
   if (method === 'GET' && path === '/api/wallet') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
