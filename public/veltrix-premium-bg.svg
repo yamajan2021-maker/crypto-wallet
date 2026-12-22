@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 1600" preserveAspectRatio="xMidYMid slice">
+<defs>
+<linearGradient id="sky" x2=".8" y2="1">
+<stop stop-color="#020d29"/>
+<stop offset=".45" stop-color="#075cb0"/>
+<stop offset=".7" stop-color="#168ed0"/>
+<stop offset="1" stop-color="#031530"/>
+</linearGradient>
+<linearGradient id="mount" x2=".7" y2="1">
+<stop stop-color="#b9eaff"/>
+<stop offset=".35" stop-color="#326eaa"/>
+<stop offset="1" stop-color="#031735"/>
+</linearGradient>
+<radialGradient id="sun">
+<stop stop-color="#fff8c6"/>
+<stop offset=".15" stop-color="#ffcf66" stop-opacity=".95"/>
+<stop offset="1" stop-color="#ffae30" stop-opacity="0"/>
+</radialGradient>
+<linearGradient id="blue">
+<stop stop-color="#0075ff"/>
+<stop offset=".5" stop-color="#b8ffff"/>
+<stop offset="1" stop-color="#009dff"/>
+</linearGradient>
+<linearGradient id="gold">
+<stop stop-color="#b66b00"/>
+<stop offset=".5" stop-color="#fff6c0"/>
+<stop offset="1" stop-color="#ffc431"/>
+</linearGradient>
+<filter id="glow">
+<feGaussianBlur stdDeviation="12"/>
+</filter>
+<g id="waves" fill="none">
+<path d="M-150 1150 Q180 870 490 1200 T1350 1010" stroke="url(#blue)" stroke-width="8"/>
+<path d="M-100 1370 Q200 1040 590 1370 T1350 1170" stroke="url(#gold)" stroke-width="7"/>
+<path d="M-150 1550 Q200 1280 600 1510 T1400 1370" stroke="url(#blue)" stroke-width="9"/>
+<path d="M-150 1630 Q200 1360 600 1590 T1400 1450" stroke="url(#gold)" stroke-width="5"/>
+</g>
+</defs>
+
+<rect width="1200" height="1600" fill="url(#sky)"/>
+<circle cx="1020" cy="760" r="350" fill="url(#sun)"/>
+
+<path d="M-150 490 Q160 20 920 -150" fill="none" stroke="#00aaff" stroke-width="35" filter="url(#glow)"/>
+<path d="M-150 490 Q160 20 920 -150" fill="none" stroke="#4ce5ff" stroke-width="3"/>
+
+<g fill="#61b8ff" opacity=".18" transform="translate(800 150) scale(4)">
+<path d="M13 12L26 23L40 6L54 23L67 12L61 31H19Z"/>
+<path d="M18 38H30L40 59L50 38H62L40 73Z"/>
+</g>
+
+<path d="M0 850L180 530L320 710L410 620L650 980L850 800L1030 610L1200 820V1600H0Z" fill="url(#mount)"/>
+<path d="M0 850L180 530L135 735L220 680L320 710L235 850L410 620L375 830L650 980L0 1200Z" fill="#083b72"/>
+<path d="M80 710L180 530L265 640L208 610L184 665L153 624Z" fill="#d9f3ff"/>
+<path d="M850 800L1030 610L1140 755L1060 700L1030 750L1000 690Z" fill="#e3f5ff"/>
+<path d="M0 1030L240 850L460 1100L730 920L970 1050L1200 870V1600H0Z" fill="#041d40"/>
+
+<use href="#waves" filter="url(#glow)" opacity=".95"/>
+<use href="#waves"/>
+
+<g fill="none" stroke="#27baff" opacity=".25">
+<path d="M-100 1170Q180 890 490 1220T1350 1030"/>
+<path d="M-100 1190Q180 910 490 1240T1350 1050"/>
+<path d="M-100 1210Q180 930 490 1260T1350 1070"/>
+<path d="M-100 1570Q200 1300 600 1530T1400 1390"/>
+<path d="M-100 1590Q200 1320 600 1550T1400 1410"/>
+</g>
+</svg>

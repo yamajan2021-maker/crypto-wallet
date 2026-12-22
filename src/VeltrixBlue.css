@@ -161,3 +161,199 @@ body:not(:has(.theme-light))::before{
 .app:not(.theme-light) .vs-group summary svg{
  color:#e9c45f!important;
 }
+
+
+/* VELTRIX PREMIUM BLUE GOLD */
+
+body:not(:has(.theme-light)){
+ background:#031b40 url('/veltrix-premium-bg.svg') center center/cover no-repeat fixed!important;
+}
+
+body:not(:has(.theme-light))::before{
+ display:none!important;
+}
+
+.app:not(.theme-light){
+ background:transparent!important;
+}
+
+.app:not(.theme-light):has(.auth-preferences){
+ max-width:580px!important;
+ padding-top:85px!important;
+ padding-inline:18px!important;
+}
+
+.app:not(.theme-light):has(.auth-preferences) .logo{
+ width:110px!important;
+ height:110px!important;
+ margin:0 auto 12px!important;
+ display:flex!important;
+ align-items:center!important;
+ justify-content:center!important;
+ flex-direction:column!important;
+ background:transparent!important;
+ border:0!important;
+ box-shadow:none!important;
+ filter:drop-shadow(0 0 14px #ffcf4877);
+}
+
+.app:not(.theme-light):has(.auth-preferences) .logo b{
+ font-size:78px!important;
+ line-height:.85!important;
+ font-weight:900!important;
+ background:linear-gradient(135deg,#fff8c2,#ffdc64,#b67808,#ffe895);
+ -webkit-background-clip:text;
+ background-clip:text;
+ color:transparent!important;
+}
+
+.app:not(.theme-light):has(.auth-preferences) .veltrix-crown{
+ font-size:48px!important;
+ line-height:.85!important;
+ color:#ffd86b!important;
+ text-shadow:0 0 15px #ffbb0077;
+}
+
+.app:not(.theme-light):has(.auth-preferences) h1{
+ font-size:clamp(26px,7vw,38px)!important;
+ font-weight:900!important;
+ letter-spacing:2px!important;
+ color:#ffdc78!important;
+ text-shadow:0 3px 5px #0008,0 0 22px #ffca3533!important;
+}
+
+.app:not(.theme-light) .veltrix-slogan{
+ color:#f3f8ff!important;
+ letter-spacing:1.5px!important;
+ font-size:10px!important;
+}
+
+.app:not(.theme-light) .auth{
+ background:linear-gradient(145deg,#2d91d67d,#052c5bd9 40%,#074985cf)!important;
+ border:1.5px solid #9ceaff!important;
+ border-radius:30px!important;
+ padding:25px 20px!important;
+ backdrop-filter:blur(15px)!important;
+ box-shadow:
+ 0 0 24px #00bfff44,
+ inset 0 0 25px #54cfff33,
+ 0 20px 55px #0006!important;
+}
+
+.app:not(.theme-light) .auth h2{
+ font-size:27px!important;
+ font-weight:900!important;
+ color:#fff!important;
+ margin:0 0 24px!important;
+ text-shadow:0 2px 10px #0005;
+}
+
+.app:not(.theme-light) .auth .tabs{
+ background:#03254fbb!important;
+ border:1px solid #82cfff!important;
+ border-radius:40px!important;
+ padding:3px!important;
+ gap:4px!important;
+}
+
+.app:not(.theme-light) .auth .tabs button{
+ border-radius:35px!important;
+ padding:13px 8px!important;
+ font-weight:800!important;
+}
+
+.app:not(.theme-light) .auth .tabs button.vx-tab-active,
+.app:not(.theme-light) .auth button.submit{
+ background:linear-gradient(180deg,#fff5b0 0%,#ffda65 35%,#d78c06 85%,#ffcc35 100%)!important;
+ color:#101b2c!important;
+ border:1.5px solid #fff1a0!important;
+ border-radius:35px!important;
+ font-weight:900!important;
+ box-shadow:0 0 16px #ffcf4055,inset 0 2px 4px #fff8!important;
+}
+
+.app:not(.theme-light) .auth button.submit{
+ min-height:53px!important;
+ font-size:16px!important;
+}
+
+.app:not(.theme-light) .auth label{
+ color:#eaf6ff!important;
+ font-size:13px!important;
+ font-weight:600!important;
+}
+
+.app:not(.theme-light) .auth input,
+.app:not(.theme-light) .auth select{
+ min-height:48px!important;
+ border:1px solid #91cfffaa!important;
+ border-radius:17px!important;
+ background:linear-gradient(135deg,#06356bc9,#3176b077)!important;
+ color:#fff!important;
+ box-shadow:inset 0 1px 5px #001c4344!important;
+}
+
+.app:not(.theme-light) .auth input:focus,
+.app:not(.theme-light) .auth select:focus{
+ outline:2px solid #6de5ff!important;
+ outline-offset:1px;
+}
+
+.app:not(.theme-light) .vx-auth-switch{
+ color:#fff!important;
+}
+
+.app:not(.theme-light) .vx-auth-switch button{
+ color:#ffda65!important;
+ font-weight:900!important;
+}
+
+.app:not(.theme-light) .auth-preferences{
+ background:transparent!important;
+}
+
+.app:not(.theme-light) .vx-auth-language,
+.app:not(.theme-light) .theme-toggle{
+ background:#06264fc9!important;
+ color:#ffdc75!important;
+ border:1px solid #83cfff!important;
+ border-radius:30px!important;
+}
+
+.app:not(.theme-light) .panel,
+.app:not(.theme-light) .balance-card,
+.app:not(.theme-light) .coin-list{
+ background:linear-gradient(145deg,#155c99bd,#05264ce8)!important;
+ border:1px solid #7dd8ff88!important;
+ border-radius:24px!important;
+ backdrop-filter:blur(14px)!important;
+ box-shadow:0 0 16px #009dff22,0 10px 25px #00152c55!important;
+}
+
+.app:not(.theme-light) .dashboard .welcome,
+.app:not(.theme-light) .panel p,
+.app:not(.theme-light) .coin-list small{
+ color:#cbe6ff!important;
+}
+
+.app:not(.theme-light) .topbar{
+ background:#05254cbb!important;
+ border-color:#7dd8ff55!important;
+ border-radius:16px!important;
+}
+
+.app:not(.theme-light).dashboard > .bottom-nav{
+ background:#031b39f5!important;
+ border-top:1px solid #58cfff99!important;
+ box-shadow:0 -4px 20px #00aaff22!important;
+}
+
+@media(max-width:480px){
+ .app:not(.theme-light):has(.auth-preferences){
+  padding-inline:12px!important;
+  padding-top:75px!important;
+ }
+ .app:not(.theme-light) .auth{
+  padding:22px 16px!important;
+ }
+}
