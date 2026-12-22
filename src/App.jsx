@@ -158,7 +158,7 @@ function VxNotificationSwitch({token,kind,label}){
   </div>;
 }
 
-export default function App(){
+function WalletApp(){
   const [language,setLanguage]=useState(()=>localStorage.getItem("veltrix_language")||"en");
   const pageDirection=VELTRIX_RTL.includes(language)?"rtl":"ltr";
   const AUTH_TEXT={en:["Register","Login","Create Account","Welcome","Full Name","Referral Code (Optional)","Email","Password","Please wait","Send Email Verification Code","Log In","Forgot your password?","Six-digit code sent to your email","Verifying...","Verify Email and Create Account","Change Registration Details"],fa:["ثبت‌نام","ورود","ایجاد حساب","خوش آمدید","نام کامل","کد دعوت (اختیاری)","ایمیل","رمز عبور","لطفاً صبر کنید","ارسال کد تأیید ایمیل","ورود به حساب","گذرواژه را فراموش کرده‌اید؟","کد شش‌رقمی ارسال‌شده به ایمیل","در حال تأیید...","تأیید ایمیل و ساخت حساب","تغییر اطلاعات ثبت‌نام"],ps:["ثبت‌نام","ننوتل","حساب جوړول","ښه راغلاست","بشپړ نوم","د بلنې کوډ (اختیاري)","برېښنالیک","پټنوم","مهرباني وکړئ انتظار وکړئ","د برېښنالیک تایید کوډ ولېږئ","ننوتل","پټنوم مو هېر شوی؟","شپږ عددي کوډ ستاسو برېښنالیک ته لېږل شوی","تایید روان دی...","برېښنالیک تایید او حساب جوړ کړئ","د ثبت معلومات بدل کړئ"],ar:["إنشاء حساب","تسجيل الدخول","إنشاء حساب جديد","مرحباً بك","الاسم الكامل","رمز الدعوة (اختياري)","البريد الإلكتروني","كلمة المرور","يرجى الانتظار","إرسال رمز التحقق","دخول","هل نسيت كلمة المرور؟","تم إرسال رمز من ستة أرقام إلى بريدك","جارٍ التحقق...","تأكيد البريد وإنشاء الحساب","تغيير بيانات التسجيل"],ur:["رجسٹر کریں","لاگ ان","اکاؤنٹ بنائیں","خوش آمدید","پورا نام","دعوتی کوڈ (اختیاری)","ای میل","پاس ورڈ","انتظار کریں","تصدیقی کوڈ بھیجیں","اکاؤنٹ میں داخل ہوں","پاس ورڈ بھول گئے؟","چھ ہندسوں کا کوڈ ای میل پر بھیجا گیا","تصدیق ہو رہی ہے...","ای میل کی تصدیق اور اکاؤنٹ بنائیں","رجسٹریشن کی معلومات تبدیل کریں"],tr:["Kayıt Ol","Giriş","Hesap Oluştur","Hoş Geldiniz","Ad Soyad","Davet Kodu (İsteğe Bağlı)","E-posta","Şifre","Lütfen bekleyin","E-posta Doğrulama Kodu Gönder","Hesaba Giriş","Şifrenizi mi unuttunuz?","E-postanıza gönderilen altı haneli kod","Doğrulanıyor...","E-postayı Doğrula ve Hesap Oluştur","Kayıt Bilgilerini Değiştir"],ru:["Регистрация","Вход","Создать аккаунт","Добро пожаловать","Полное имя","Код приглашения (необязательно)","Электронная почта","Пароль","Подождите","Отправить код подтверждения","Войти в аккаунт","Забыли пароль?","Шестизначный код отправлен на вашу почту","Проверка...","Подтвердить почту и создать аккаунт","Изменить данные регистрации"],zh:["注册","登录","创建账户","欢迎","姓名","邀请码（可选）","电子邮箱","密码","请稍候","发送邮箱验证码","登录账户","忘记密码？","已向您的邮箱发送六位验证码","正在验证...","验证邮箱并创建账户","修改注册信息"]};
@@ -924,7 +924,7 @@ function logout(){
 
   if(adminToken&&!adminUsers.length&&!stats){
     return <main className={"app dashboard theme-"+userTheme} dir={pageDirection}>
-<InstallApp language={language}/>
+
 
       <h2>در حال دریافت اطلاعات مدیریت...</h2>
       <button className="submit" onClick={enterAdmin}>بارگذاری پنل</button>
@@ -1167,7 +1167,7 @@ function logout(){
     </section>
     <p>{message}</p>
   </main>;  if(!token)return <main className={"app theme-"+userTheme} dir={pageDirection}>
-<InstallApp language={language}/>
+
 
     <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <span className="veltrix-crown">♛</span><b>V</b></>}</div>
     <h1>{siteSettings.siteName||"VELTRIX WALLET"}</h1>
@@ -1981,4 +1981,12 @@ function logout(){
     </footer>
     <p>{message}</p>
   </main>;
+}
+
+
+export default function App(){
+  return <>
+    <WalletApp/>
+    <InstallApp/>
+  </>;
 }

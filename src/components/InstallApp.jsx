@@ -23,7 +23,7 @@ const t=labels.en;
 
 useEffect(()=>{
 if(Capacitor.isNativePlatform())return;
-if(!/Android/i.test(navigator.userAgent))return;
+if(!/Android/i.test(navigator.userAgent) && navigator.userAgentData?.platform !== 'Android')return;
 try{if(localStorage.getItem(KEY))return;}catch{}
 const timer=setTimeout(()=>setShow(true),2000);
 return ()=>clearTimeout(timer);
