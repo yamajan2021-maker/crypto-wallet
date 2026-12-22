@@ -695,7 +695,7 @@ async function handleApi(req, env, ctx) {
 
 if (method === 'POST' && path.startsWith('/api/passkey/')) {
   if (new URL(req.url).origin !== 'https://veltrixwallet.net' ||
-      req.headers.get('Origin') !== 'https://veltrixwallet.net') {
+      !['https://veltrixwallet.net', 'https://localhost'].includes(req.headers.get('Origin'))) {
     return json({message:'Invalid origin'},403);
   }
 

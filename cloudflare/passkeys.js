@@ -7,6 +7,7 @@ import {
 
 const rpID = 'veltrixwallet.net';
 const origin = 'https://veltrixwallet.net';
+const androidOrigin = 'android:apk-key-hash:42I4SvEMKICiYs1fO2Xnh1YSuNRZIi5bJnviIchLVY0';
 
 export async function passkeyOptions(user, credentials) {
   return generateRegistrationOptions({
@@ -32,7 +33,7 @@ export async function verifyPasskey(response, challenge) {
   return verifyRegistrationResponse({
     response,
     expectedChallenge: challenge,
-    expectedOrigin: origin,
+    expectedOrigin: [origin, androidOrigin],
     expectedRPID: rpID,
     requireUserVerification: true
   });
@@ -55,7 +56,7 @@ export async function verifyPasskeyLogin(
   return verifyAuthenticationResponse({
     response,
     expectedChallenge: challenge,
-    expectedOrigin: origin,
+    expectedOrigin: [origin, androidOrigin],
     expectedRPID: rpID,
     credential: {
       id: credential.credential_id,

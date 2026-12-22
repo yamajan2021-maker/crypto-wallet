@@ -1,3 +1,29 @@
+
+import { Capacitor, registerPlugin } from '@capacitor/core';
+
+const nativePasskey = registerPlugin('VeltrixPasskey');
+const isNativeAndroid = Capacitor.getPlatform() === 'android';
+
+async function registerVeltrixPasskey(options) {
+  if (isNativeAndroid) {
+    const result = await nativePasskey.register({
+      options: JSON.stringify(options)
+    });
+    return result.response;
+  }
+  return startRegistration({optionsJSON: options});
+}
+
+async function authenticateVeltrixPasskey(options) {
+  if (isNativeAndroid) {
+    const result = await nativePasskey.authenticate({
+      options: JSON.stringify(options)
+    });
+    return result.response;
+  }
+  return startAuthentication({optionsJSON: options});
+}
+
 import SupportCenter from './components/SupportCenter.jsx';
 import { getCountryCallingCode, parsePhoneNumberFromString } from 'libphonenumber-js';
 import {
@@ -372,7 +398,7 @@ export default function App(){
 
   const [passkeyPassword,setPasskeyPassword]=useState('');
   async function managePasskey(remove=false){
-    if(!window.PublicKeyCredential){
+    if(!isNativeAndroid && !window.PublicKeyCredential){
       setMessage('مرورگر از Passkey پشتیبانی نمی‌کند.');
       return;
     }
@@ -393,7 +419,7 @@ export default function App(){
         return;
       }
       const d=await post('/passkey/register-options',{password:current});
-      const response=await startRegistration({optionsJSON:d.options});
+      const response=await registerVeltrixPasskey(d.options);
       const result=await post('/passkey/register-verify',{
         id:d.id,response
       });
@@ -407,7 +433,7 @@ export default function App(){
       setMessage('ابتدا ایمیل حساب را وارد کنید.');
       return;
     }
-    if(!window.PublicKeyCredential){
+    if(!isNativeAndroid && !window.PublicKeyCredential){
       setMessage('مرورگر از Passkey پشتیبانی نمی‌کند.');
       return;
     }
@@ -417,7 +443,7 @@ export default function App(){
         method:'POST',body:JSON.stringify(data)
       });
       const d=await post('/passkey/login-options',{email});
-      const response=await startAuthentication({optionsJSON:d.options});
+      const response=await authenticateVeltrixPasskey(d.options);
       const result=await post('/passkey/login-verify',{
         email,id:d.id,response
       });
