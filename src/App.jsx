@@ -232,6 +232,8 @@ export default function App(){
   const [depositNetwork,setDepositNetwork]=useState('TRC20');
   const [depositReference,setDepositReference]=useState('');
   const [kycName,setKycName]=useState('');
+  const [kycFirstName,setKycFirstName]=useState('');
+  const [kycSurname,setKycSurname]=useState('');
   const [kycType,setKycType]=useState('id');
   const [kycSearch,setKycSearch]=useState('');
   const [kycCountries,setKycCountries]=useState([]);
@@ -684,7 +686,15 @@ export default function App(){
 
   useEffect(()=>{
     if(page!=='تأیید هویت'||!user)return;
-    setKycName([user.firstName||user.name,user.surname].filter(Boolean).join(' '));
+    const cleanName=value=>{
+      const v=String(value||'').trim();
+      return v.includes('@')?'':v;
+    };
+    const first=cleanName(user.firstName)||cleanName(user.name);
+    const last=cleanName(user.surname);
+    setKycFirstName(first);
+    setKycSurname(last);
+    setKycName([first,last].filter(Boolean).join(' '));
     setCountry(user.country||'');
     import('./kyc-countries.json').then(m=>setKycCountries(m.default))
       .catch(()=>setMessage('بارگذاری کشورها ناموفق بود.'));
@@ -698,7 +708,11 @@ export default function App(){
     }
     try{
       const form=new FormData();
-      form.append('fullName',kycName);
+      if(!kycFirstName.trim()||!kycSurname.trim()||
+         kycName.includes('@')){
+        throw new Error('نام و تخلص واقعی خود را وارد کنید.');
+      }
+      form.append('fullName',kycName.trim());
       form.append('country',country);
       form.append('documentNumber',documentNumber);
       form.append('selfie',kycSelfie);
@@ -1477,15 +1491,28 @@ function logout(){
           <div className="vk-grid">
             <div>
               <label>نام</label>
-              <input value={user?.firstName||user?.name||''} readOnly/>
+              <input value={kycFirstName}
+                placeholder="نام خود را وارد کنید"
+                onChange={e=>{
+                  setKycFirstName(e.target.value);
+                  setKycName([e.target.value,kycSurname].filter(Boolean).join(' '));
+                }}
+                required maxLength={60}/>
             </div>
             <div>
               <label>تخلص</label>
-              <input value={user?.surname||''} readOnly/>
+              <input value={kycSurname}
+                placeholder="تخلص خود را وارد کنید"
+                onChange={e=>{
+                  setKycSurname(e.target.value);
+                  setKycName([kycFirstName,e.target.value].filter(Boolean).join(' '));
+                }}
+                required maxLength={60}/>
             </div>
             <div className="vk-wide">
               <label>نام کامل مطابق سند</label>
-              <input value={kycName} onChange={e=>setKycName(e.target.value)} required/>
+              <input value={kycName} readOnly
+                placeholder="نام کامل مطابق سند"/>
             </div>
             <div className="vk-wide">
               <label>کشور</label>
