@@ -810,7 +810,56 @@ if (method === 'POST' && path === '/api/login') {
     });
   }
 
-  if (method === 'GET' && path === '/api/history') {
+
+  if (path === '/api/notification-settings' &&
+      ['GET','POST'].includes(method)) {
+    const auth = await requireUser(req,env);
+    if (auth.error) return auth.error;
+
+    const key = 'notifications:' + auth.user.id;
+
+    const row = await DB.prepare(
+      'SELECT setting_value FROM app_settings WHERE setting_key=?'
+    ).bind(key).first();
+
+    let settings = {
+      trade:false,deposit:false,withdrawal:false
+    };
+
+    if(row){
+      const saved=JSON.parse(row.setting_value);
+      for(const k of Object.keys(settings))
+        settings[k]=saved[k]===true;
+    }
+
+    if(method==='POST'){
+      const body=await readBody(req);
+
+      if(!body ||
+         !['trade','deposit','withdrawal'].includes(body.kind) ||
+         typeof body.enabled!=='boolean'){
+        return json({message:'Invalid settings'},400);
+      }
+
+      settings[body.kind]=body.enabled;
+
+      await DB.prepare(
+        `INSERT INTO app_settings(setting_key,setting_value)
+         VALUES(?,?)
+         ON CONFLICT(setting_key) DO UPDATE SET
+         setting_value=json_set(
+           app_settings.setting_value,?,json(?)
+         )`
+      ).bind(
+        key,JSON.stringify(settings),
+        '$.'+body.kind,JSON.stringify(body.enabled)
+      ).run();
+    }
+
+    return json({settings});
+  }
+
+if (method === 'GET' && path === '/api/history') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
     return json({ transactions: (await getUserItems(DB, 'ledger', auth.user.id)).slice(0, 100) });

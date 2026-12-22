@@ -60,6 +60,64 @@ function makeVeltrixAvatar(i){
   return canvas.toDataURL('image/jpeg',0.9);
 }
 
+
+
+function VxNotificationSwitch({token,kind,label}){
+  const [enabled,setEnabled]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [error,setError]=useState('');
+
+  useEffect(()=>{
+    let active=true;
+    setLoading(true);
+    setError('');
+    request('/notification-settings',token)
+      .then(d=>{
+        if(active)setEnabled(d.settings[kind]===true);
+      })
+      .catch(()=>{
+        if(active)setError('Unable to load settings');
+      })
+      .finally(()=>{
+        if(active)setLoading(false);
+      });
+    return ()=>{active=false;};
+  },[token,kind]);
+
+  async function toggle(){
+    setLoading(true);
+    setError('');
+    try{
+      const next=!enabled;
+      await request('/notification-settings',token,{
+        method:'POST',
+        body:JSON.stringify({kind,enabled:next})
+      });
+      setEnabled(next);
+    }catch(e){
+      setError(e.message);
+    }finally{
+      setLoading(false);
+    }
+  }
+
+  return <div className="vx-notice-row">
+    <div>
+      <span>{label}</span>
+      {error&&<small role="alert">{error}</small>}
+    </div>
+    <button type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={enabled}
+      disabled={loading}
+      className={'vx-notice-switch '+(enabled?'on':'')}
+      onClick={toggle}>
+      <span/>
+    </button>
+  </div>;
+}
+
 export default function App(){
   const [language,setLanguage]=useState(()=>localStorage.getItem("veltrix_language")||"en");
   const pageDirection=VELTRIX_RTL.includes(language)?"rtl":"ltr";
@@ -305,6 +363,80 @@ export default function App(){
     }catch(e){setMessage(e.message);}
     finally{setBusy(false);}
   }
+
+
+  useEffect(()=>{
+    if(!token || !user?.id)return;
+
+    let active=true;
+    let running=false;
+    const key='vx_notice_status_'+user.id;
+
+    async function checkNotices(){
+      if(running || !active)return;
+      running=true;
+
+      try{
+        const pref=await request('/notification-settings',token);
+        const [d,w]=await Promise.all([
+          request('/deposits',token),
+          request('/withdrawals',token)
+        ]);
+
+        if(!active)return;
+
+        const items=[
+          ...(d.deposits||[]).map(x=>({...x,kind:'deposit'})),
+          ...(w.withdrawals||[]).map(x=>({...x,kind:'withdrawal'}))
+        ];
+
+        const saved=localStorage.getItem(key);
+        const previous=JSON.parse(saved||'{}');
+        const next={...previous};
+        const notices=[];
+
+        for(const item of items){
+          const k=item.kind+':'+item.id;
+          next[k]=item.status;
+
+          if(!saved || previous[k]===item.status)continue;
+          if(!pref.settings[item.kind])continue;
+
+          const label=item.kind==='deposit'?'واریز':'برداشت';
+
+          const statuses={
+            pending:'ثبت شد؛ در انتظار بررسی',
+            approved:'توسط مدیر تأیید شد',
+            rejected:'رد شد'
+          };
+
+          if(statuses[item.status]){
+            notices.push(
+              label+' '+item.amount+' USDT — '+statuses[item.status]
+            );
+          }
+        }
+
+        localStorage.setItem(key,JSON.stringify(next));
+
+        if(notices.length && active){
+          setMessage(notices.join(' | '));
+        }
+      }catch{
+        // Retry on next interval.
+      }finally{
+        running=false;
+      }
+    }
+
+    checkNotices();
+    const timer=setInterval(checkNotices,30000);
+
+    return ()=>{
+      active=false;
+      clearInterval(timer);
+    };
+  },[token,user?.id]);
 
   async function auth(e){
     e.preventDefault();setBusy(true);setMessage('در حال بررسی...');
@@ -1284,7 +1416,25 @@ function logout(){
 <button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(false)}>{language==='fa'?'فعال‌سازی بیومتریک':'Enable Passkey'}</button>
 <button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(true)}>{language==='fa'?'حذف Passkey':'Remove Passkeys'}</button></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>{t("appearanceGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><button type="button" className="vs-action" onClick={()=>toggleUserTheme("dark")}>{language==="fa"?"حالت تاریک":"Dark mode"}</button><button type="button" className="vs-action" onClick={()=>toggleUserTheme("light")}>{language==="fa"?"حالت روشن":"Light mode"}</button></div></details>
-<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>{t("notificationsGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-pending">{language==="fa"?'اعلان معاملات — هنوز فعال نیست':'Trade alerts — not available'}</p><p className="vs-pending">{language==="fa"?'اعلان واریز — هنوز فعال نیست':'Deposit alerts — not available'}</p><p className="vs-pending">{language==="fa"?'اعلان برداشت — هنوز فعال نیست':'Withdrawal alerts — not available'}</p></div></details>
+<details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>{t("notificationsGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content">
+<VxNotificationSwitch
+  token={token}
+  kind="trade"
+  label={language==='fa'?'اعلان معاملات':'Trade notifications'}
+/>
+
+<VxNotificationSwitch
+  token={token}
+  kind="deposit"
+  label={language==='fa'?'اعلان واریز':'Deposit notifications'}
+/>
+
+<VxNotificationSwitch
+  token={token}
+  kind="withdrawal"
+  label={language==='fa'?'اعلان برداشت':'Withdrawal notifications'}
+/>
+</div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><rect x="4" y="10" width="16" height="12" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4M12 15v3"/></svg><span>{t("privacyGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><label className="vs-switch"><span>{t("hideHomeBalance")}</span><input type="checkbox" checked={hideBalance} onChange={e=>setHideBalance(e.target.checked)}/></label><p className="vs-pending">{language==="fa"?'کنترل نمایش پروفایل — هنوز فعال نیست':'Profile visibility — not available'}</p></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 12h4v7H3zM17 12h4v7h-4zM17 19l-3 3h-3"/></svg><span>{t("supportGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><a className="vs-action" href="mailto:support@veltrixwallet.net">{language==="fa"?"تماس با پشتیبانی":"Contact support"}</a><p className="vs-pending">{language==="fa"?'سوالات متداول — در حال آماده\u200cسازی':'FAQ — coming soon'}</p></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7h.01"/></svg><span>{t("aboutGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><p className="vs-item">{language==="fa"?'VELTRIX WALLET':'VELTRIX WALLET'}</p><p className="vs-item">{language==="fa"?'امنیت دارایی، آزادی مالی':'Asset Security, Financial Freedom'}</p><p className="vs-pending">{language==="fa"?'قوانین و شرایط — هنوز منتشر نشده':'Terms — not published yet'}</p></div></details>
