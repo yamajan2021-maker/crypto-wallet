@@ -1462,7 +1462,7 @@ function logout(){
           <path d="M12 2L3 6v6c0 5 9 10 9 10s9-5 9-10V6z"/>
           <path d="m8 12 3 3 5-6"/>
         </svg>
-        <h2>{t("kycTitle")} (KYC)</h2>
+        <h2>{t("kycTitle")}</h2>
       </div>
 
       <p className="vk-center">
@@ -1472,7 +1472,13 @@ function logout(){
       <div className="vk-steps">
         {['اطلاعات شخصی','بارگذاری مدارک','ارسال و بررسی'].map((label,i)=>
           <div key={label}>
-            <b>{i+1}</b><small>{label}</small>
+            <b className={
+              i===0||
+              ['pending','verified','rejected'].includes(user?.kycStatus)||
+              (i===1&&kycSelfie&&kycFront&&
+                (kycType==='passport'||kycBack))
+              ?'vk-step-active':''
+            }>{i+1}</b><small>{label}</small>
           </div>
         )}
       </div>

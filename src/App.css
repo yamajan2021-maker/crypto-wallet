@@ -1275,7 +1275,7 @@ body:not(:has(.theme-light)){
   border-radius:50%;
   color:#e9c54d;
 }
-.vk-steps div:first-child b{
+.vk-steps b.vk-step-active{
   background:#e9c54d;
   color:#111;
 }
