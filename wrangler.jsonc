@@ -43,7 +43,7 @@
     "VELTRIX_CHAIN_CREDIT_ENABLED": "false",
     "VELTRIX_DEPOSITS_ENABLED": "false",
     "VELTRIX_MAINTENANCE_MODE": "false",
-    "VELTRIX_SCANNER_DRY_RUN": "false"
+    "VELTRIX_SCANNER_DRY_RUN": "true"
   },
   "keep_vars": true
 }

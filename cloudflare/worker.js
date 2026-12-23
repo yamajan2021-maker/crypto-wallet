@@ -2221,7 +2221,10 @@ export default {
     }
 
     try{
-      const result=await syncTronDeposits(env,20);
+      const result=await syncTronDeposits(
+        env,
+        env.VELTRIX_SCANNER_DRY_RUN==='true' ? 1 : 20
+      );
       console.log('VELTRIX scanner result',JSON.stringify(result));
     }catch(error){
       console.error('VELTRIX scheduled scanner failed');
