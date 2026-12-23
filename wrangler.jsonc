@@ -45,5 +45,22 @@
     "VELTRIX_MAINTENANCE_MODE": "false",
     "VELTRIX_SCANNER_DRY_RUN": "true"
   },
-  "keep_vars": true
+  "keep_vars": true,
+  "queues": {
+    "producers": [
+      {
+        "binding": "TRON_SCAN_QUEUE",
+        "queue": "veltrix-tron-scanner"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "veltrix-tron-scanner",
+        "max_batch_size": 1,
+        "max_batch_timeout": 1,
+        "max_retries": 0,
+        "max_concurrency": 1
+      }
+    ]
+  }
 }

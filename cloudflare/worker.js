@@ -2205,6 +2205,34 @@ return json({
 
 export default {
   // VELTRIX_SCHEDULED_SCANNER
+  async queue(batch, env, ctx) {
+    for(const message of batch.messages){
+      if(
+        message.body?.type!=='tron-catchup' ||
+        env.VELTRIX_MAINTENANCE_MODE==='true' ||
+        env.VELTRIX_SCANNER_DRY_RUN!=='true' ||
+        env.VELTRIX_CHAIN_CREDIT_ENABLED==='true' ||
+        env.VELTRIX_DEPOSITS_ENABLED==='true'
+      ){
+        message.ack();
+        continue;
+      }
+
+      const age=Date.now()-Number(message.body.createdAt);
+
+      if(!Number.isFinite(age)||age<0||age>120000){
+        message.ack();
+        continue;
+      }
+
+      const result=await syncTronDeposits(env,20);
+
+      console.log('VELTRIX queue scanner',JSON.stringify(result));
+
+      message.ack();
+    }
+  },
+
   async scheduled(controller, env, ctx) {
 
     if(env.VELTRIX_MAINTENANCE_MODE==='true'){
@@ -2226,6 +2254,19 @@ export default {
         env.VELTRIX_SCANNER_DRY_RUN==='true' ? 20 : 20
       );
       console.log('VELTRIX scanner result',JSON.stringify(result));
+
+      if(
+        env.VELTRIX_SCANNER_DRY_RUN==='true' &&
+        env.VELTRIX_CHAIN_CREDIT_ENABLED!=='true' &&
+        env.VELTRIX_DEPOSITS_ENABLED!=='true' &&
+        result.blocks===20
+      ){
+        await env.TRON_SCAN_QUEUE.send({
+          type:'tron-catchup',
+          createdAt:Date.now()
+        });
+      }
+
     }catch(error){
       console.error('VELTRIX scheduled scanner failed');
       throw error;
