@@ -2223,7 +2223,7 @@ export default {
     try{
       const result=await syncTronDeposits(
         env,
-        env.VELTRIX_SCANNER_DRY_RUN==='true' ? 10 : 20
+        env.VELTRIX_SCANNER_DRY_RUN==='true' ? 20 : 20
       );
       console.log('VELTRIX scanner result',JSON.stringify(result));
     }catch(error){
