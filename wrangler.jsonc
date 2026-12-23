@@ -33,5 +33,15 @@
       "binding": "KYC_STORAGE",
       "bucket_name": "veltrix-kyc-private"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": [
+      "* * * * *"
+    ]
+  },
+  "vars": {
+    "VELTRIX_CHAIN_CREDIT_ENABLED": "false",
+    "VELTRIX_DEPOSITS_ENABLED": "false",
+    "VELTRIX_MAINTENANCE_MODE": "true"
+  }
 }

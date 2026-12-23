@@ -1,3 +1,7 @@
+import {syncTronDeposits} from './tron-sync.js';
+import {toUnits} from './money.js';
+// VELTRIX_REGISTRATION_UNITS
+import { deriveTronAddress } from '../server/hd-wallet/index.js';
 import { sendVeltrixEmail, safeNotice } from './email-template.js';
 import { supportApi } from './support.js';
 import { Country, State } from 'country-state-city';
@@ -179,10 +183,10 @@ async function saveUser(DB, u) {
     sessionVersion: Number(u.sessionVersion || 0)
   };
   await DB.prepare(
-    `UPDATE users SET name=?, kyc_status=?, balance=?, referral_code=?,
+    `UPDATE users SET name=?, kyc_status=?, referral_code=?,
     referred_by=?, profile_photo=?, mission_starts=?, extra_json=? WHERE id=?`
   ).bind(
-    u.name, u.kycStatus || 'not_verified', Number(u.balance || 0),
+    u.name, u.kycStatus || 'not_verified',
     u.referralCode || null, u.referredBy || null,
     u.profilePhoto || '', JSON.stringify(u.missionStarts || {}),
     JSON.stringify(extra), u.id
@@ -308,8 +312,10 @@ async function getKyc(DB) {
 }
 
 async function addLedger(DB, user, type, amount, note, eventId) {
-  const n = Number(amount);
-  if (!Number.isFinite(n) || n === 0) throw new Error('مبلغ نامعتبر است.');
+  // VELTRIX_INTEGER_REWARD
+  const amountUnits=Number(toUnits(amount));
+  const n=amountUnits/1000000;
+  if (!Number.isSafeInteger(amountUnits) || amountUnits <= 0) throw new Error('مبلغ نامعتبر است.');
 
   const existing = await DB.prepare(
     'SELECT id FROM ledger WHERE event_id=?'
@@ -323,23 +329,50 @@ async function addLedger(DB, user, type, amount, note, eventId) {
     userId: user.id,
     type,
     amount: n,
+    amountUnits,
     currency: 'USDT',
     note,
     createdAt: now()
   };
 
-  const newBalance = Number((Number(user.balance || 0) + n).toFixed(8));
 
-  await DB.batch([
+
+  // VELTRIX_REWARD_CONCURRENCY_GUARD
+  try {
+    await DB.batch([
     DB.prepare(
       'INSERT INTO ledger (id, event_id, user_id, data_json) VALUES (?, ?, ?, ?)'
     ).bind(entry.id, eventId, user.id, JSON.stringify(entry)),
     DB.prepare(
-      'UPDATE users SET balance=? WHERE id=?'
-    ).bind(newBalance, user.id)
-  ]);
+      'UPDATE users SET balance_units=balance_units+?, balance=(balance_units+?)/1000000.0 WHERE id=?'
+    ).bind(amountUnits,amountUnits,user.id)
+    ]);
+  } catch (error) {
+    const duplicate=await DB.prepare(
+      'SELECT user_id,data_json FROM ledger WHERE event_id=?'
+    ).bind(eventId).first();
 
-  user.balance = newBalance;
+    if(duplicate){
+      const recorded=JSON.parse(duplicate.data_json);
+
+      if(
+        duplicate.user_id===user.id &&
+        recorded.type===type &&
+        recorded.amountUnits===amountUnits
+      ){
+        return false;
+      }
+
+      throw new Error('REWARD_RECONCILIATION_REQUIRED');
+    }
+
+    throw error;
+  }
+
+  const fresh = await DB.prepare(
+    'SELECT balance FROM users WHERE id=?'
+  ).bind(user.id).first();
+  user.balance = Number(fresh.balance);
   return true;
 }
 
@@ -576,14 +609,14 @@ async function handleApi(req, env, ctx) {
     try{
       const result=await DB.batch([
         DB.prepare(`INSERT INTO users
-        (id,name,email,password_hash,kyc_status,balance,
+        (id,name,email,password_hash,kyc_status,balance,balance_units,
         referral_code,referred_by,profile_photo,mission_starts,
         created_at,extra_json)
-        SELECT ?,?,?,?,?,?,?,?,?,?,?,?
+        SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?
         WHERE EXISTS (
           SELECT 1 FROM pending_registrations
           WHERE email=? AND code_hash=? AND expires_at>? AND attempts<5
-        )`).bind(u.id,u.name,email,u.passwordHash,'not_verified',0,
+        )`).bind(u.id,u.name,email,u.passwordHash,'not_verified',0,0,
           u.referralCode,u.referredBy,'','{}',u.createdAt,
           JSON.stringify({
             status:'active',
@@ -1079,6 +1112,104 @@ if (method === 'POST' && path === '/api/login') {
     },201);
   }
 
+  if (method === 'GET' && path === '/api/wallet/receive-address') {
+    const auth = await requireUser(req, env);
+    if (auth.error) return auth.error;
+
+    const xpub = String(env.VELTRIX_TRON_XPUB || '').trim();
+
+    if (env.VELTRIX_DEPOSITS_ENABLED !== 'true' || !xpub) {
+      return json({
+        available: false,
+        message: 'دریافت USDT TRC20 هنوز فعال نشده است.'
+      }, 503);
+    }
+
+    try {
+      // VELTRIX_HD_FINGERPRINT_GUARD
+      const expectedFingerprint =
+        '8019f5a263eb185bbce11da4893cd376d128bce11c631f52bb9bc1d957bd19ac';
+
+      const digest = await crypto.subtle.digest(
+        'SHA-256',
+        new TextEncoder().encode(xpub)
+      );
+
+      const fingerprint = Array.from(
+        new Uint8Array(digest),
+        b => b.toString(16).padStart(2,'0')
+      ).join('');
+
+      if (fingerprint !== expectedFingerprint) {
+        throw new Error('HD wallet fingerprint mismatch');
+      }
+
+      const userId = auth.user.id;
+
+      const findAddress = () => DB.prepare(
+        `SELECT address,derivation_index FROM receive_addresses
+         WHERE user_id=? AND asset='USDT' AND network='TRC20'`
+      ).bind(userId).first();
+
+      let existing = await findAddress();
+
+      if (!existing) {
+        const reserved = await DB.prepare(
+          `UPDATE hd_wallet_state
+           SET next_index=next_index+1
+           WHERE network='TRC20'
+           AND next_index>=1
+           AND next_index<2147483648
+           RETURNING next_index-1 AS idx`
+        ).first();
+
+        if (!reserved) {
+          throw new Error('HD allocation unavailable');
+        }
+
+        const index = Number(reserved.idx);
+        const address = deriveTronAddress(xpub,index);
+
+        await DB.prepare(
+          `INSERT INTO receive_addresses
+           (user_id,asset,network,address,derivation_index,created_at)
+           VALUES (?,'USDT','TRC20',?,?,?)
+           ON CONFLICT(user_id,asset,network) DO NOTHING`
+        ).bind(userId,address,index,Date.now()).run();
+
+        existing = await findAddress();
+      }
+
+      if (!existing) {
+        throw new Error('Address unavailable');
+      }
+
+      if (
+        deriveTronAddress(
+          xpub,
+          Number(existing.derivation_index)
+        ) !== existing.address
+      ) {
+        throw new Error('Stored HD address mismatch');
+      }
+
+      return json({
+        available:true,
+        asset:'USDT',
+        network:'TRC20',
+        address:existing.address
+      });
+
+    } catch (error) {
+      console.error('HD receive address failed');
+
+      return json({
+        available:false,
+        message:'فعلاً امکان ایجاد آدرس دریافت وجود ندارد.'
+      },503);
+    }
+  }
+
   if (method === 'GET' && path === '/api/wallet') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
@@ -1165,7 +1296,13 @@ if (method === 'GET' && path === '/api/history') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
 
-    const [missions, ledger] = await Promise.all([getMissions(DB), getLedger(DB)]);
+    const [missions, ledgerResult] = await Promise.all([
+      getMissions(DB),
+      DB.prepare("SELECT event_id FROM ledger WHERE user_id=? AND event_id LIKE 'mission:%'").bind(auth.user.id).all()
+    ]);
+    const completedEvents=new Set(
+      ledgerResult.results.map(x=>x.event_id)
+    );
     return json({
       missions: missions.filter(m => m.active).map(m => ({
         id: m.id,
@@ -1174,7 +1311,7 @@ if (method === 'GET' && path === '/api/history') {
         videoUrl: m.videoUrl,
         reward: m.reward,
         durationSeconds: m.durationSeconds,
-        completed: ledger.some(x => x.eventId === `mission:${m.id}:${auth.user.id}`)
+        completed: completedEvents.has(`mission:${m.id}:${auth.user.id}`)
       }))
     });
   }
@@ -1191,10 +1328,12 @@ if (method === 'GET' && path === '/api/history') {
 
     if (!mission) return json({ message: 'مأموریت پیدا نشد.' }, 404);
 
-    const ledger = await getLedger(DB);
     const eventId = `mission:${mission.id}:${auth.user.id}`;
+    const existingReward=await DB.prepare(
+      'SELECT id FROM ledger WHERE event_id=?'
+    ).bind(eventId).first();
 
-    if (ledger.some(x => x.eventId === eventId)) {
+    if (existingReward) {
       return json({ message: 'این مأموریت قبلاً تکمیل شده است.' }, 409);
     }
 
@@ -1253,7 +1392,7 @@ if (method === 'GET' && path === '/api/history') {
     const network = String(body.network || '').trim().slice(0, 30);
     const reference = String(body.reference || '').trim().slice(0, 160);
 
-    if (!/^\d+(?:\.\d{1,8})?$/.test(amountText) ||
+    if (!/^\d+(?:\.\d{1,6})?$/.test(amountText) ||
         !Number.isFinite(amount) || amount <= 0 || amount > 1000000000 ||
         !methodName || !network || reference.length < 3) {
       return json({ message: 'مبلغ، روش، شبکه و شماره پیگیری را درست وارد کنید.' }, 400);
@@ -1298,16 +1437,84 @@ await sendFinancialNotice(env,auth.user.id,'deposit',deposit.amount,'ثبت شد
 
     const amount = Number(body.amount);
     const address = String(body.address || '').trim();
-    const network = String(body.network || '').trim().slice(0, 30);
+    const network = String(body.network || '').trim().toUpperCase();
+
+    // VELTRIX_WITHDRAWAL_IDEMPOTENCY
+    const requestId = String(body.requestId || '').trim();
+
+    if (!/^[a-zA-Z0-9_-]{16,100}$/.test(requestId)) {
+      return json({message:'شناسه درخواست برداشت نامعتبر است.'},400);
+    }
+
+    const requestHash = await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(JSON.stringify([user.id,requestId]))
+    );
+
+    const withdrawalId = 'wd_' + Array.from(
+      new Uint8Array(requestHash),
+      b=>b.toString(16).padStart(2,'0')
+    ).join('');
+
+    const findExisting = async () => {
+      const row = await DB.prepare(
+        'SELECT data_json FROM withdrawals WHERE id=? AND user_id=?'
+      ).bind(withdrawalId,user.id).first();
+
+      return row ? JSON.parse(row.data_json) : null;
+    };
+
+    const replay = existing => {
+      if (
+        Number(existing.amount)!==amount ||
+        existing.address!==address ||
+        existing.network!==network
+      ) {
+        return json({message:'شناسه درخواست قبلاً با اطلاعات دیگری استفاده شده است.'},409);
+      }
+
+      return json({
+        message:'این درخواست قبلاً ثبت شده است.',
+        withdrawal:existing,
+        duplicate:true
+      },200);
+    };
+
+    const previous = await findExisting();
+    if(previous) return replay(previous);
 
     if (!Number.isFinite(amount) || amount <= 0 ||
-        amount > Number(user.balance || 0) ||
+
         address.length < 8 || !network) {
       return json({ message: 'مبلغ، شبکه یا آدرس نامعتبر است.' }, 400);
     }
 
+    if (
+      network.toUpperCase() !== 'TRC20' ||
+      !(await isValidTronAddress(address)) ||
+      !Number.isSafeInteger(Math.round(amount * 1e6)) ||
+      Number(amount.toFixed(6)) !== amount
+    ) {
+      return json({
+        message: 'آدرس TRC20، شبکه یا مبلغ برداشت نامعتبر است.'
+      }, 400);
+    }
+
+    // VELTRIX_INTEGER_WITHDRAWAL
+    let amountUnits;
+
+    try {
+      amountUnits = Number(toUnits(amount.toFixed(6)));
+      if (!Number.isSafeInteger(amountUnits) || amountUnits <= 0) {
+        throw new Error('INVALID_AMOUNT');
+      }
+    } catch {
+      return json({message:'مبلغ برداشت نامعتبر است.'},400);
+    }
+
     const withdrawal = {
-      id: id('wd_'),
+      id: withdrawalId,
+      amountUnits,
       userId: user.id,
       amount,
       address,
@@ -1322,27 +1529,67 @@ await sendFinancialNotice(env,auth.user.id,'deposit',deposit.amount,'ثبت شد
       userId: user.id,
       type: 'withdrawal_hold',
       amount: -amount,
+      amountUnits: -amountUnits,
       currency: 'USDT',
       note: 'مبلغ در انتظار تأیید برداشت',
       createdAt: now()
     };
 
-    const newBalance = Number((user.balance - amount).toFixed(8));
-
-    await DB.batch([
+    let results;
+    try {
+      results = await DB.batch([
       DB.prepare(
-        'INSERT INTO withdrawals (id,user_id,data_json) VALUES (?,?,?)'
-      ).bind(withdrawal.id, user.id, JSON.stringify(withdrawal)),
+        `INSERT INTO withdrawals (id,user_id,data_json)
+         SELECT ?,?,? FROM users
+         WHERE id=? AND balance_units>=?
+         AND kyc_status='verified'`
+      ).bind(
+        withdrawal.id, user.id,
+        JSON.stringify(withdrawal),
+        user.id, amountUnits
+      ),
       DB.prepare(
-        'INSERT INTO ledger (id,event_id,user_id,data_json) VALUES (?,?,?,?)'
-      ).bind(ledgerEntry.id, ledgerEntry.eventId, user.id, JSON.stringify(ledgerEntry)),
+        `INSERT INTO ledger (id,event_id,user_id,data_json)
+         SELECT ?,?,?,?
+         WHERE EXISTS (
+           SELECT 1 FROM withdrawals
+           WHERE id=? AND user_id=?
+         )`
+      ).bind(
+        ledgerEntry.id, ledgerEntry.eventId,
+        user.id, JSON.stringify(ledgerEntry),
+        withdrawal.id, user.id
+      ),
       DB.prepare(
-        'UPDATE users SET balance=? WHERE id=?'
-      ).bind(newBalance, user.id)
+        `UPDATE users
+         SET balance_units=balance_units-?,
+             balance=(balance_units-?)/1000000.0
+         WHERE id=? AND balance_units>=?
+         AND EXISTS (
+           SELECT 1 FROM withdrawals
+           WHERE id=? AND user_id=?
+         )`
+      ).bind(
+        amountUnits, amountUnits, user.id, amountUnits,
+        withdrawal.id, user.id
+      )
     ]);
 
+    } catch(error) {
+      const existing = await findExisting();
+      if(existing) return replay(existing);
+      throw error;
+    }
 
-await sendFinancialNotice(env,user.id,'withdrawal',withdrawal.amount,'ثبت شد؛ در انتظار بررسی');
+    if (Number(results[0]?.meta?.changes || 0) !== 1) {
+      const existing = await findExisting();
+      if(existing) return replay(existing);
+      return json({
+        message: 'موجودی کافی نیست یا حساب واجد شرایط برداشت نیست.'
+      }, 409);
+    }
+
+    await sendFinancialNotice(env,user.id,'withdrawal',withdrawal.amount,'ثبت شد؛ در انتظار بررسی');
 return json({
       message: 'درخواست برداشت ثبت شد.',
       withdrawal
@@ -1460,14 +1707,15 @@ return json({
 
       sub.status = action === 'approve' ? 'approved' : 'rejected';
       sub.reviewedAt = now();
+      sub.reviewId = id('review_');
 
       user.kycStatus = action === 'approve' ? 'verified' : 'rejected';
 
       const statements = [
-        DB.prepare('UPDATE kyc_submissions SET data_json=? WHERE id=?')
+        DB.prepare("UPDATE kyc_submissions SET data_json=? WHERE id=? AND json_extract(data_json,'$.status')='pending'")
           .bind(JSON.stringify(sub), sub.id),
-        DB.prepare('UPDATE users SET kyc_status=? WHERE id=?')
-          .bind(user.kycStatus, user.id)
+        DB.prepare("UPDATE users SET kyc_status=? WHERE id=? AND EXISTS(SELECT 1 FROM kyc_submissions WHERE id=? AND user_id=? AND json_extract(data_json,'$.reviewId')=?)")
+          .bind(user.kycStatus,user.id,sub.id,user.id,sub.reviewId)
       ];
 
       if (action === 'approve' && user.referredBy) {
@@ -1480,24 +1728,37 @@ return json({
           ).bind(eventId).first();
 
           if (!exists) {
-            const reward = Number(settings.referralReward || 2);
+            // VELTRIX_INTEGER_REFERRAL
+            const rewardUnits=Number(toUnits(settings.referralReward ?? 2));
+            if(!Number.isSafeInteger(rewardUnits) || rewardUnits<=0){
+              throw new Error('INVALID_REFERRAL_REWARD');
+            }
+            const reward=rewardUnits/1000000;
             const entry = {
               id: id('tx_'), eventId, userId: referrer.id,
               type: 'referral_reward', amount: reward,
+              amountUnits: rewardUnits,
               currency: 'USDT', note: 'پاداش دعوت کاربر تأییدشده',
               createdAt: now()
             };
             statements.push(
-              DB.prepare('INSERT INTO ledger (id,event_id,user_id,data_json) VALUES (?,?,?,?)')
-                .bind(entry.id, eventId, referrer.id, JSON.stringify(entry)),
-              DB.prepare('UPDATE users SET balance=ROUND(balance+?,8) WHERE id=?')
-                .bind(reward, referrer.id)
+              DB.prepare("INSERT INTO ledger (id,event_id,user_id,data_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM kyc_submissions WHERE id=? AND user_id=? AND json_extract(data_json,'$.reviewId')=?) AND EXISTS(SELECT 1 FROM users WHERE id=?) AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
+                .bind(entry.id,eventId,referrer.id,JSON.stringify(entry),sub.id,user.id,sub.reviewId,referrer.id,eventId),
+              DB.prepare("UPDATE users SET balance_units=balance_units+?, balance=(balance_units+?)/1000000.0 WHERE id=? AND EXISTS(SELECT 1 FROM ledger WHERE id=? AND event_id=? AND user_id=?)")
+                .bind(rewardUnits,rewardUnits,referrer.id,entry.id,eventId,referrer.id)
             );
           }
         }
       }
 
-      await DB.batch(statements);
+      // VELTRIX_KYC_REVIEW_GUARD
+      const results=await DB.batch(statements);
+
+      if(Number(results[0]?.meta?.changes || 0)!==1){
+        return json({
+          message:'این درخواست قبلاً بررسی شده است.'
+        },409);
+      }
       await safeNotice(env,user.email,{
       title:action==='approve'
         ? 'Identity Verification Approved'
@@ -1579,7 +1840,7 @@ return json({
       const reward = Number(body.reward);
       const durationSeconds = Number(body.durationSeconds || 30);
 
-      if (!title || !Number.isFinite(reward) || reward <= 0 ||
+      if (!title || !isValidRewardAmount(body.reward) ||
           !Number.isFinite(durationSeconds) || durationSeconds < 5 ||
           durationSeconds > 86400) {
         return json({ message: 'عنوان، پاداش یا زمان نامعتبر است.' }, 400);
@@ -1627,7 +1888,7 @@ return json({
       }
       if (body.reward !== undefined) {
         const reward = Number(body.reward);
-        if (!Number.isFinite(reward) || reward <= 0) {
+        if (!isValidRewardAmount(body.reward)) {
           return json({ message: 'مقدار پاداش نامعتبر است.' }, 400);
         }
         mission.reward = reward;
@@ -1695,6 +1956,21 @@ return json({ message: 'درخواست واریز رد شد.' });
       const user = await findUser(DB, deposit.userId);
       if (!user) return json({ message: 'کاربر پیدا نشد.' }, 404);
 
+      // VELTRIX_INTEGER_MANUAL_DEPOSIT
+      let amountUnits;
+
+      try {
+        amountUnits=Number(toUnits(deposit.amount));
+
+        if(!Number.isSafeInteger(amountUnits) || amountUnits<=0){
+          throw new Error('INVALID_DEPOSIT_AMOUNT');
+        }
+      } catch {
+        return json({
+          message:'مبلغ واریز نیازمند بررسی مالی است.'
+        },409);
+      }
+
       const eventId = 'deposit:' + deposit.id;
       deposit.status = 'approved';
       deposit.reviewedAt = now();
@@ -1705,18 +1981,19 @@ return json({ message: 'درخواست واریز رد شد.' });
         userId: user.id,
         type: 'deposit_credit',
         amount,
+        amountUnits,
         currency: 'USDT',
         note: 'تأیید درخواست واریز توسط مدیر',
         createdAt: now()
       };
 
       const result = await DB.batch([
-        DB.prepare("UPDATE users SET balance=ROUND(balance+?,8) WHERE id=? AND EXISTS(SELECT 1 FROM deposits WHERE id=? AND json_extract(data_json,'$.status')='pending') AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
-          .bind(amount, user.id, deposit.id, eventId),
+        DB.prepare("UPDATE users SET balance_units=balance_units+?, balance=(balance_units+?)/1000000.0 WHERE id=? AND EXISTS(SELECT 1 FROM deposits WHERE id=? AND json_extract(data_json,'$.status')='pending') AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
+          .bind(amountUnits,amountUnits,user.id,deposit.id,eventId),
         DB.prepare("INSERT INTO ledger (id,event_id,user_id,data_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM deposits WHERE id=? AND json_extract(data_json,'$.status')='pending') AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
           .bind(entry.id, eventId, user.id, JSON.stringify(entry), deposit.id, eventId),
-        DB.prepare("UPDATE deposits SET data_json=? WHERE id=? AND json_extract(data_json,'$.status')='pending'")
-          .bind(JSON.stringify(deposit), deposit.id)
+        DB.prepare("UPDATE deposits SET data_json=? WHERE id=? AND json_extract(data_json,'$.status')='pending' AND EXISTS(SELECT 1 FROM ledger WHERE id=? AND event_id=? AND user_id=?)")
+          .bind(JSON.stringify(deposit),deposit.id,entry.id,eventId,user.id)
       ]);
 
       if (!result[0].meta || result[0].meta.changes !== 1 ||
@@ -1757,42 +2034,105 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
       withdrawal.status = action === 'approve' ? 'approved' : 'rejected';
       withdrawal.reviewedAt = now();
 
-      const statements = [
-        DB.prepare('UPDATE withdrawals SET data_json=? WHERE id=?')
-          .bind(JSON.stringify(withdrawal), withdrawal.id)
-      ];
+      const statements = [];
 
-      if (action === 'reject') {
-        const eventId = `withdrawal-refund:${withdrawal.id}`;
-        const exists = await DB.prepare(
-          'SELECT id FROM ledger WHERE event_id=?'
-        ).bind(eventId).first();
+    if (action === 'reject') {
+      const amount = Number(withdrawal.amount);
 
-        if (!exists) {
-          const amount = Number(withdrawal.amount);
-          const entry = {
-            id: id('tx_'),
-            eventId,
-            userId: user.id,
-            type: 'withdrawal_refund',
-            amount,
-            currency: 'USDT',
-            note: 'بازگشت مبلغ درخواست برداشت ردشده',
-            createdAt: now()
-          };
-
-          statements.push(
-            DB.prepare('INSERT INTO ledger (id,event_id,user_id,data_json) VALUES (?,?,?,?)')
-              .bind(entry.id, eventId, user.id, JSON.stringify(entry)),
-            DB.prepare('UPDATE users SET balance=ROUND(balance+?,8) WHERE id=?')
-              .bind(amount, user.id)
-          );
-        }
+      if (!Number.isFinite(amount) || amount <= 0) {
+        return json({message:'مبلغ نامعتبر است.'},400);
       }
 
-      await DB.batch(statements);
+      // VELTRIX_INTEGER_REFUND
+      let amountUnits;
 
-await sendFinancialNotice(
+      try {
+        amountUnits=Number(toUnits(withdrawal.amount));
+
+        if(
+          !Number.isSafeInteger(amountUnits) ||
+          amountUnits<=0 ||
+          (
+            withdrawal.amountUnits!==undefined &&
+            withdrawal.amountUnits!==amountUnits
+          )
+        ){
+          throw new Error('INVALID_REFUND_AMOUNT');
+        }
+      } catch {
+        return json({
+          message:'مبلغ برداشت نیازمند بررسی مالی است.'
+        },409);
+      }
+
+      const eventId = `withdrawal-refund:${withdrawal.id}`;
+
+      const entry = {
+        id: id('tx_'),
+        eventId,
+        userId: user.id,
+        type: 'withdrawal_refund',
+        amount,
+        amountUnits,
+        currency: 'USDT',
+        note: 'بازگشت مبلغ برداشت ردشده',
+        createdAt: now()
+      };
+
+      statements.push(
+        DB.prepare(
+          `INSERT INTO ledger
+           (id,event_id,user_id,data_json)
+           SELECT ?,?,?,?
+           WHERE EXISTS (
+             SELECT 1 FROM withdrawals
+             WHERE id=? AND user_id=?
+             AND json_extract(data_json,'$.status')='pending'
+           )`
+        ).bind(
+          entry.id,eventId,user.id,
+          JSON.stringify(entry),
+          withdrawal.id,user.id
+        ),
+
+        DB.prepare(
+          `UPDATE users
+           SET balance_units=balance_units+?,
+               balance=(balance_units+?)/1000000.0
+           WHERE id=?
+           AND EXISTS (
+             SELECT 1 FROM ledger
+             WHERE id=? AND event_id=?
+           )
+           AND EXISTS (
+             SELECT 1 FROM withdrawals
+             WHERE id=? AND user_id=?
+             AND json_extract(data_json,'$.status')='pending'
+           )`
+        ).bind(
+          amountUnits,amountUnits,user.id,
+          entry.id,eventId,withdrawal.id,user.id
+        )
+      );
+    }
+
+    statements.push(
+      DB.prepare(
+        `UPDATE withdrawals SET data_json=?
+         WHERE id=?
+         AND json_extract(data_json,'$.status')='pending'`
+      ).bind(JSON.stringify(withdrawal),withdrawal.id)
+    );
+
+    const results = await DB.batch(statements);
+
+    if (Number(results[results.length-1]?.meta?.changes || 0) !== 1) {
+      return json({
+        message:'درخواست قبلاً بررسی شده است.'
+      },409);
+    }
+
+    await sendFinancialNotice(
  env,user.id,'withdrawal',withdrawal.amount,
  action==='approve'
  ? 'تأیید مدیر؛ انتقال واقعی هنوز انجام نشده'
@@ -1827,7 +2167,7 @@ return json({
 
       if (body.referralReward !== undefined) {
         const value = Number(body.referralReward);
-        if (!Number.isFinite(value) || value <= 0 || value > 100) {
+        if (!isValidRewardAmount(body.referralReward,100)) {
           return json({ message: 'پاداش دعوت نامعتبر است.' }, 400);
         }
         settings.referralReward = value;
@@ -1847,7 +2187,7 @@ return json({
 
       if (body.missionDefaultReward !== undefined) {
         const value = Number(body.missionDefaultReward);
-        if (!Number.isFinite(value) || value <= 0 || value > 100) {
+        if (!isValidRewardAmount(body.missionDefaultReward,100)) {
           return json({ message: 'پاداش پیش‌فرض مأموریت نامعتبر است.' }, 400);
         }
         settings.missionDefaultReward = value;
@@ -1864,6 +2204,28 @@ return json({
 }
 
 export default {
+  // VELTRIX_SCHEDULED_SCANNER
+  async scheduled(controller, env, ctx) {
+
+    if(env.VELTRIX_MAINTENANCE_MODE==='true'){
+      console.log('VELTRIX maintenance mode');
+      return;
+    }
+
+    if(env.VELTRIX_CHAIN_CREDIT_ENABLED !== 'true'){
+      console.log('VELTRIX scanner disabled');
+      return;
+    }
+
+    try{
+      const result=await syncTronDeposits(env,20);
+      console.log('VELTRIX scanner result',JSON.stringify(result));
+    }catch(error){
+      console.error('VELTRIX scheduled scanner failed');
+      throw error;
+    }
+  },
+
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS });
@@ -1873,6 +2235,15 @@ export default {
 
     try {
       if (url.pathname.startsWith('/api/')) {
+
+        // VELTRIX_MAINTENANCE_GUARD
+        if(env.VELTRIX_MAINTENANCE_MODE==='true'){
+          return json({
+            maintenance:true,
+            message:'سامانه موقتاً در حال به‌روزرسانی است.'
+          },503);
+        }
+
         const protectedPaths = [
   '/api/register',
   '/api/register/verify',
@@ -1901,3 +2272,57 @@ return await handleApi(req, env, ctx);
     }
   }
 };
+
+
+async function isValidTronAddress(address) {
+  if (!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(address)) {
+    return false;
+  }
+
+  const alphabet =
+    '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+  let n = 0n;
+
+  for (const c of address) {
+    n = n * 58n + BigInt(alphabet.indexOf(c));
+  }
+
+  let hex = n.toString(16);
+  if (hex.length % 2) hex = '0' + hex;
+
+  const bytes = Uint8Array.from(
+    hex.match(/../g).map(x => parseInt(x, 16))
+  );
+
+  if (bytes.length !== 25 || bytes[0] !== 0x41) {
+    return false;
+  }
+
+  const first = await crypto.subtle.digest(
+    'SHA-256', bytes.slice(0, 21)
+  );
+
+  const second = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', first)
+  );
+
+  return bytes.slice(21).every(
+    (b, i) => b === second[i]
+  );
+}
+
+
+function isValidRewardAmount(value,max=null){
+  try{
+    if(typeof value!=='number' && typeof value!=='string'){
+      return false;
+    }
+    const units=toUnits(value);
+    if(units<=0n)return false;
+    if(max!==null && units>toUnits(max))return false;
+    return toUnits(Number(value))===units;
+  }catch{
+    return false;
+  }
+}

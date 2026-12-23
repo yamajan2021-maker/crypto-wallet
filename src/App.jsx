@@ -767,14 +767,148 @@ function WalletApp(){
     }catch(e){setMessage(e.message);}
   }
 
+  // VELTRIX_WITHDRAWAL_RETRY_PROTECTION
   async function submitWithdrawal(e){
     e.preventDefault();
+
+    if(!user?.id || !token)return;
+
+    const form=e.currentTarget;
+    if(form.dataset.withdrawalBusy==='true')return;
+
+    form.dataset.withdrawalBusy='true';
+
+    const buttons=Array.from(
+      form.querySelectorAll('button[type="submit"],button:not([type])')
+    ).filter(b=>!b.disabled);
+
+    buttons.forEach(b=>b.disabled=true);
+
+    const key='vx_pending_withdrawal_'+user.id;
+
     try{
-      await request('/withdrawals',token,{method:'POST',body:JSON.stringify({amount:Number(amount),address,network})});
-      setAmount('');setAddress('');
-      await refreshUser();
-      setMessage('درخواست برداشت ثبت شد.');
-    }catch(e){setMessage(e.message);}
+      const payload={
+        amount:Number(amount),
+        address:String(address).trim(),
+        network:String(network).trim().toUpperCase()
+      };
+
+      // VELTRIX_WITHDRAWAL_INPUT_VALIDATION
+      if(
+        !Number.isFinite(payload.amount) ||
+        payload.amount<=0 ||
+        !Number.isSafeInteger(
+          Math.round(payload.amount*1e6)
+        ) ||
+        Number(payload.amount.toFixed(6))!==payload.amount
+      ){
+        setMessage('مبلغ برداشت نامعتبر است.');
+        return;
+      }
+
+      if(payload.network!=='TRC20'){
+        setMessage('شبکه برداشت باید TRC20 باشد.');
+        return;
+      }
+
+      if(!/^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(payload.address)){
+        setMessage('آدرس کیف پول TRON نامعتبر است.');
+        return;
+      }
+
+      const alphabet=
+        '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+
+      let n=0n;
+
+      for(const c of payload.address){
+        n=n*58n+BigInt(alphabet.indexOf(c));
+      }
+
+      let hex=n.toString(16);
+
+      if(hex.length%2)hex='0'+hex;
+
+      const bytes=Uint8Array.from(
+        hex.match(/../g).map(x=>parseInt(x,16))
+      );
+
+      if(bytes.length!==25 || bytes[0]!==65){
+        setMessage('آدرس TRON نامعتبر است.');
+        return;
+      }
+
+      const first=await crypto.subtle.digest(
+        'SHA-256',bytes.slice(0,21)
+      );
+
+      const second=new Uint8Array(
+        await crypto.subtle.digest('SHA-256',first)
+      );
+
+      if(!bytes.slice(21).every((b,i)=>b===second[i])){
+        setMessage('آدرس TRON معتبر نیست.');
+        return;
+      }
+
+      const signature=JSON.stringify(payload);
+      let pending=JSON.parse(
+        localStorage.getItem(key)||'null'
+      );
+
+      if(pending && pending.signature!==signature){
+        setMessage('یک درخواست قبلی هنوز تعیین تکلیف نشده است. ابتدا همان مبلغ، آدرس و شبکه را دوباره ارسال کنید.');
+        return;
+      }
+
+      if(!pending){
+        pending={
+          signature,
+          requestId:crypto.randomUUID()
+        };
+
+        localStorage.setItem(
+          key,JSON.stringify(pending)
+        );
+      }
+
+      const result=await request(
+        '/withdrawals',
+        token,
+        {
+          method:'POST',
+          body:JSON.stringify({
+            ...payload,
+            requestId:pending.requestId
+          })
+        }
+      );
+
+      localStorage.removeItem(key);
+
+      setAmount('');
+      setAddress('');
+
+      setMessage(
+        result.message||'درخواست برداشت ثبت شد.'
+      );
+
+      try{
+        await refreshUser();
+      }catch{
+        setMessage('برداشت ثبت شد؛ برای مشاهده موجودی جدید صفحه را تازه کنید.');
+      }
+
+    }catch(error){
+      if(error.status===400 || error.status===403){
+        setMessage(error.message+' — وضعیت درخواست قبلی را بررسی کنید.');
+      }else{
+        setMessage(error.message+' — برای بررسی مجدد، همان اطلاعات برداشت را ارسال کنید.');
+      }
+    }finally{
+      delete form.dataset.withdrawalBusy;
+      buttons.forEach(b=>b.disabled=false);
+    }
   }
 
 

@@ -963,26 +963,15 @@ app.get('/api/wallet/receive-address', userAuth, async (req, res) => {
         });
       }
 
-      const row = db.prepare(
-        'SELECT MAX(derivation_index) AS max_index FROM receive_addresses'
-      ).get();
-
-      const index = Number(row.max_index ?? -1) + 1;
-      const address = deriveTronAddress(xpub, index);
-
-      db.prepare(
-        'INSERT INTO receive_addresses (user_id, asset, network, address, derivation_index, created_at) VALUES (?, ?, ?, ?, ?, ?)'
-      ).run(req.user.id, 'USDT', 'TRC20', address, index, Date.now());
-
+      // HD_LOCAL_ALLOCATION_DISABLED
       db.exec('COMMIT');
 
-      return res.json({
-        available: true,
-        asset: 'USDT',
-        network: 'TRC20',
-        address
+      return res.status(503).json({
+        available: false,
+        message: 'ایجاد آدرس جدید به سرور آنلاین منتقل می‌شود.'
       });
-    } catch (error) {
+
+      } catch (error) {
       try { db.exec('ROLLBACK'); } catch (_) {}
       throw error;
     }

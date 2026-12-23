@@ -57,3 +57,5 @@ server/exchange-data.json
 src/*.market-backup
 src/*.pre-market
 secure-wallet/*keystore*.json
+
+.env.webpush

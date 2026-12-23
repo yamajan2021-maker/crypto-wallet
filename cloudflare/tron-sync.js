@@ -1,0 +1,108 @@
+import {
+ acquireTronLock,
+ renewTronLock,
+ releaseTronLock
+} from './tron-lock.js';
+import {findKnownRecipients} from './tron-address-filter.js';
+import {getConfirmedHeight} from './tron-provider.js';
+import {scanBlock} from './tron-scanner.js';
+import {getCursor,advanceCursor} from './tron-cursor.js';
+import {creditConfirmedTransfer} from './chain-credit.js';
+
+export async function syncTronDeposits(env,limit=5){
+
+ if(env.VELTRIX_CHAIN_CREDIT_ENABLED!=='true'){
+  return {enabled:false};
+ }
+
+ if(!Number.isSafeInteger(limit)||limit<1||limit>20){
+  throw new Error('INVALID_SYNC_LIMIT');
+ }
+
+ const DB=env.DB;
+
+ const owner=await acquireTronLock(DB);
+
+ if(!owner){
+  return {enabled:true,skipped:true,reason:'SCANNER_BUSY'};
+ }
+
+ try{
+
+ let cursor=await getCursor(DB);
+
+ if(!cursor){
+  throw new Error('SCAN_CURSOR_NOT_INITIALIZED');
+ }
+
+ const confirmed=await getConfirmedHeight(env);
+
+ if(cursor.height>confirmed){
+  throw new Error('CURSOR_AHEAD_OF_CHAIN');
+ }
+
+ const end=Math.min(confirmed,cursor.height+limit);
+
+ const stats={
+  enabled:true,
+  blocks:0,
+  transfers:0,
+  credited:0,
+  duplicates:0,
+  unknown:0,
+  lastBlock:cursor.height
+ };
+
+ while(cursor.height<end){
+
+  await renewTronLock(DB,owner);
+
+  const block=await scanBlock(
+   env,cursor.height+1,cursor.hash
+  );
+
+
+  // VELTRIX_BATCH_ADDRESS_FILTER
+  const known=await findKnownRecipients(
+   DB,block.transfers
+  );
+
+  for(const {transfer,receipt} of block.transfers){
+
+   stats.transfers++;
+
+   if(!known.has(transfer.to)){
+    stats.unknown++;
+    continue;
+   }
+
+
+
+   const result=await creditConfirmedTransfer(
+    DB,transfer,receipt,owner
+   );
+
+   if(result.credited){
+    stats.credited++;
+   }else if(result.duplicate){
+    stats.duplicates++;
+   }else if(result.reason==='UNKNOWN_ADDRESS'){
+    stats.unknown++;
+   }else{
+    throw new Error('UNEXPECTED_CREDIT_RESULT');
+   }
+  }
+
+  await renewTronLock(DB,owner);
+  cursor=await advanceCursor(DB,cursor,block,owner);
+
+  stats.blocks++;
+  stats.lastBlock=cursor.height;
+ }
+
+ return stats;
+
+ }finally{
+  await releaseTronLock(DB,owner);
+ }
+}
