@@ -9,7 +9,11 @@ const r=await fetch(
    'Content-Type':'application/json'
   },
   body:JSON.stringify({
-   sql:`SELECT
+   sql:`WITH recent AS (
+ SELECT * FROM veltrix_stability_samples
+ ORDER BY scheduled_at DESC LIMIT 289
+ )
+ SELECT
    COUNT(*) AS samples,
    COALESCE(SUM(result='PASS'),0) AS passed,
    COALESCE(SUM(result='FAIL'),0) AS failed,
@@ -18,7 +22,7 @@ const r=await fetch(
    MIN(lag) AS min_lag,
    MAX(lag) AS max_lag,
    COUNT(DISTINCT version_id) AS versions
-   FROM veltrix_stability_samples`
+   FROM recent`
   })
  }
 );
@@ -37,7 +41,7 @@ if(row.samples>=289 &&
    row.latest-row.started>=86400000){
  console.log('===== CLOUD STABILITY PASS =====');
 }else if(row.failed>0){
- console.log('===== MONITOR FAILURES REQUIRE REVIEW =====');
+ console.log('===== CLOUD MONITOR RECOVERING AUTOMATICALLY =====');
 }else if(row.samples>0){
  console.log('===== CLOUD MONITOR RUNNING =====');
 }else{

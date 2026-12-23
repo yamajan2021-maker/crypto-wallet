@@ -3,16 +3,30 @@ import {getConfirmedHeight} from './tron-provider.js';
 export async function runStabilityCheck(controller,env){
 
  const DB=env.DB;
- const time=Number(controller.scheduledTime);
+ const time=Math.floor(Number(controller.scheduledTime)/300000)*300000;
 
- const first=await DB.prepare(`
-  SELECT MIN(scheduled_at) AS started
-  FROM veltrix_stability_samples
+ const completed=await DB.prepare(`
+  WITH recent AS (
+   SELECT * FROM veltrix_stability_samples
+   ORDER BY scheduled_at DESC LIMIT 289
+  )
+  SELECT
+   COUNT(*) AS samples,
+   COALESCE(SUM(result='PASS'),0) AS passed,
+   MIN(scheduled_at) AS started,
+   MAX(scheduled_at) AS latest,
+   COUNT(DISTINCT version_id) AS versions,
+   MAX(version_id) AS version_id
+  FROM recent
  `).first();
 
- if(first?.started!==null &&
-    first?.started!==undefined &&
-    time-first.started>86400000){
+ if(
+  completed.samples===289 &&
+  completed.passed===289 &&
+  completed.versions===1 &&
+  completed.latest-completed.started===86400000 &&
+  completed.version_id===env.VELTRIX_VERSION_METADATA?.id
+ ){
   return;
  }
 
