@@ -13,6 +13,13 @@ export async function syncTronDeposits(env,limit=5){
 
  const dryRun=env.VELTRIX_SCANNER_DRY_RUN==='true';
 
+ if(dryRun && (
+  env.VELTRIX_CHAIN_CREDIT_ENABLED==='true' ||
+  env.VELTRIX_DEPOSITS_ENABLED==='true'
+ )){
+  throw new Error('UNSAFE_DRY_RUN_CONFIGURATION');
+ }
+
  if(!dryRun && env.VELTRIX_CHAIN_CREDIT_ENABLED!=='true'){
   return {enabled:false};
  }
@@ -56,9 +63,18 @@ export async function syncTronDeposits(env,limit=5){
   lastBlock:cursor.height
  };
 
- while(cursor.height<end){
+ let lastRenew=Date.now();
 
-  await renewTronLock(DB,owner);
+  async function renewIfNeeded(){
+   if(Date.now()-lastRenew>=60000){
+    await renewTronLock(DB,owner);
+    lastRenew=Date.now();
+   }
+  }
+
+  while(cursor.height<end){
+
+  await renewIfNeeded();
 
   const block=await scanBlock(
    env,cursor.height+1,cursor.hash
@@ -100,7 +116,7 @@ export async function syncTronDeposits(env,limit=5){
    }
   }
 
-  await renewTronLock(DB,owner);
+  await renewIfNeeded();
   cursor=await advanceCursor(DB,cursor,block,owner);
 
   stats.blocks++;
