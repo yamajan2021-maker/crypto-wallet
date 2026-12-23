@@ -2206,70 +2206,87 @@ return json({
 export default {
   // VELTRIX_SCHEDULED_SCANNER
   async queue(batch, env, ctx) {
+
     for(const message of batch.messages){
+
+      const b=message.body;
+
+      const dry=
+        env.VELTRIX_SCANNER_DRY_RUN==='true' &&
+        env.VELTRIX_CHAIN_CREDIT_ENABLED==='false' &&
+        env.VELTRIX_DEPOSITS_ENABLED==='false';
+
+      const financial=
+        env.VELTRIX_SCANNER_DRY_RUN==='false' &&
+        env.VELTRIX_CHAIN_CREDIT_ENABLED==='true';
+
+      const mode=dry?'dry':financial?'financial':null;
+
       if(
-        message.body?.type!=='tron-catchup' ||
         env.VELTRIX_MAINTENANCE_MODE==='true' ||
-        env.VELTRIX_SCANNER_DRY_RUN!=='true' ||
-        env.VELTRIX_CHAIN_CREDIT_ENABLED==='true' ||
-        env.VELTRIX_DEPOSITS_ENABLED==='true'
+        !mode ||
+        b?.type!=='tron-catchup' ||
+        b.mode!==mode ||
+        !Number.isInteger(b.hops) ||
+        b.hops<1 ||
+        b.hops>4 ||
+        !Number.isFinite(b.createdAt) ||
+        Date.now()-b.createdAt<0 ||
+        Date.now()-b.createdAt>120000
       ){
         message.ack();
         continue;
       }
 
-      const age=Date.now()-Number(message.body.createdAt);
+      const result=await syncTronDeposits(env,6);
 
-      if(!Number.isFinite(age)||age<0||age>120000){
-        message.ack();
-        continue;
+      console.log(
+        'VELTRIX queue scanner',
+        JSON.stringify(result)
+      );
+
+      if(result.blocks===6 && b.hops<4){
+        await env.TRON_SCAN_QUEUE.send({
+          ...b,
+          hops:b.hops+1
+        });
       }
-
-      const result=await syncTronDeposits(env,20);
-
-      console.log('VELTRIX queue scanner',JSON.stringify(result));
 
       message.ack();
     }
   },
 
-  async scheduled(controller, env, ctx) {
+  async scheduled(controller,env,ctx){
 
     if(env.VELTRIX_MAINTENANCE_MODE==='true'){
-      console.log('VELTRIX maintenance mode');
       return;
     }
 
-    if(
-      env.VELTRIX_CHAIN_CREDIT_ENABLED !== 'true' &&
-      env.VELTRIX_SCANNER_DRY_RUN !== 'true'
-    ){
-      console.log('VELTRIX scanner disabled');
-      return;
-    }
+    const dry=
+      env.VELTRIX_SCANNER_DRY_RUN==='true' &&
+      env.VELTRIX_CHAIN_CREDIT_ENABLED==='false' &&
+      env.VELTRIX_DEPOSITS_ENABLED==='false';
 
-    try{
-      const result=await syncTronDeposits(
-        env,
-        env.VELTRIX_SCANNER_DRY_RUN==='true' ? 20 : 20
-      );
-      console.log('VELTRIX scanner result',JSON.stringify(result));
+    const financial=
+      env.VELTRIX_SCANNER_DRY_RUN==='false' &&
+      env.VELTRIX_CHAIN_CREDIT_ENABLED==='true';
 
-      if(
-        env.VELTRIX_SCANNER_DRY_RUN==='true' &&
-        env.VELTRIX_CHAIN_CREDIT_ENABLED!=='true' &&
-        env.VELTRIX_DEPOSITS_ENABLED!=='true' &&
-        result.blocks===20
-      ){
-        await env.TRON_SCAN_QUEUE.send({
-          type:'tron-catchup',
-          createdAt:Date.now()
-        });
-      }
+    if(!dry&&!financial)return;
 
-    }catch(error){
-      console.error('VELTRIX scheduled scanner failed');
-      throw error;
+    const result=await syncTronDeposits(env,6);
+
+    console.log(
+      'VELTRIX scanner result',
+      JSON.stringify(result)
+    );
+
+    if(result.blocks===6){
+      await env.TRON_SCAN_QUEUE.send({
+        type:'tron-catchup',
+        mode:dry?'dry':'financial',
+        hops:1,
+        createdAt:Date.now()
+      });
     }
   },
 

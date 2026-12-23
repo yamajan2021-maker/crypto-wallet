@@ -1,3 +1,5 @@
+import {recordLegacyTransfers} from './tron-legacy-watch.js';
+import {createScannerBudget} from './tron-db-budget.js';
 import {
  acquireTronLock,
  renewTronLock,
@@ -28,7 +30,9 @@ export async function syncTronDeposits(env,limit=5){
   throw new Error('INVALID_SYNC_LIMIT');
  }
 
- const DB=env.DB;
+ const rawDB=env.DB;
+  const budget=createScannerBudget(rawDB,36);
+  const DB=budget.DB;
 
  const owner=await acquireTronLock(DB);
 
@@ -91,7 +95,9 @@ await renewIfNeeded();
       throw new Error('ADDRESS_STATE_UNAVAILABLE');
     }
 
-    // VELTRIX_BATCH_ADDRESS_FILTER
+    await recordLegacyTransfers(DB,block);
+
+      // VELTRIX_BATCH_ADDRESS_FILTER
   const known=await findKnownRecipients(
    DB,block.transfers
   );
@@ -136,6 +142,6 @@ await renewIfNeeded();
  return stats;
 
  }finally{
-  await releaseTronLock(DB,owner);
+  await releaseTronLock(rawDB,owner);
  }
 }
