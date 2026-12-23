@@ -41,9 +41,12 @@ export async function initializeCursor(DB,height,hash){
  return getCursor(DB);
 }
 
-export async function advanceCursor(DB,previous,block,owner){
+export async function advanceCursor(DB,previous,block,owner,revision){
 
- validate(previous.height,previous.hash);
+ if(!Number.isSafeInteger(revision)||revision<0){
+    throw new Error('INVALID_ADDRESS_REVISION');
+  }
+  validate(previous.height,previous.hash);
  validate(block.height,block.hash);
 
  if(block.height!==previous.height+1 ||
@@ -56,6 +59,10 @@ export async function advanceCursor(DB,previous,block,owner){
    SET last_block=?,last_block_hash=?,updated_at=?
    WHERE network=? AND last_block=?
    AND last_block_hash=?
+     AND EXISTS(
+       SELECT 1 FROM blockchain_address_state
+       WHERE network='TRC20' AND revision=?
+     )
       AND EXISTS(
        SELECT 1 FROM blockchain_scan_locks
        WHERE network='TRC20'
@@ -65,7 +72,7 @@ export async function advanceCursor(DB,previous,block,owner){
       )`
  ).bind(
   block.height,block.hash,Date.now(),
-  NETWORK,previous.height,previous.hash,owner
+  NETWORK,previous.height,previous.hash,revision,owner
  ).run();
 
  if(Number(result.meta?.changes)!==1){

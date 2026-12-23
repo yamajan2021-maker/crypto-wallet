@@ -44,7 +44,17 @@ export async function syncTronDeposits(env,limit=5){
   throw new Error('SCAN_CURSOR_NOT_INITIALIZED');
  }
 
- const confirmed=await getConfirmedHeight(env);
+ const state=await DB.prepare(
+      "SELECT revision FROM blockchain_address_state WHERE network='TRC20'"
+    ).first();
+
+    const revision=state?.revision;
+
+    if(!Number.isSafeInteger(revision)||revision<0){
+      throw new Error('ADDRESS_STATE_UNAVAILABLE');
+    }
+
+    const confirmed=await getConfirmedHeight(env);
 
  if(cursor.height>confirmed){
   throw new Error('CURSOR_AHEAD_OF_CHAIN');
@@ -117,7 +127,7 @@ export async function syncTronDeposits(env,limit=5){
   }
 
   await renewIfNeeded();
-  cursor=await advanceCursor(DB,cursor,block,owner);
+  cursor=await advanceCursor(DB,cursor,block,owner,revision);
 
   stats.blocks++;
   stats.lastBlock=cursor.height;
