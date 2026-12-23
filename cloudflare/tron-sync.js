@@ -44,17 +44,7 @@ export async function syncTronDeposits(env,limit=5){
   throw new Error('SCAN_CURSOR_NOT_INITIALIZED');
  }
 
- const state=await DB.prepare(
-      "SELECT revision FROM blockchain_address_state WHERE network='TRC20'"
-    ).first();
-
-    const revision=state?.revision;
-
-    if(!Number.isSafeInteger(revision)||revision<0){
-      throw new Error('ADDRESS_STATE_UNAVAILABLE');
-    }
-
-    const confirmed=await getConfirmedHeight(env);
+ const confirmed=await getConfirmedHeight(env);
 
  if(cursor.height>confirmed){
   throw new Error('CURSOR_AHEAD_OF_CHAIN');
@@ -84,14 +74,24 @@ export async function syncTronDeposits(env,limit=5){
 
   while(cursor.height<end){
 
-  await renewIfNeeded();
+await renewIfNeeded();
 
   const block=await scanBlock(
    env,cursor.height+1,cursor.hash
   );
 
 
-  // VELTRIX_BATCH_ADDRESS_FILTER
+  const state=await DB.prepare(
+      "SELECT revision FROM blockchain_address_state WHERE network='TRC20'"
+    ).first();
+
+    const revision=state?.revision;
+
+    if(!Number.isSafeInteger(revision)||revision<0){
+      throw new Error('ADDRESS_STATE_UNAVAILABLE');
+    }
+
+    // VELTRIX_BATCH_ADDRESS_FILTER
   const known=await findKnownRecipients(
    DB,block.transfers
   );
