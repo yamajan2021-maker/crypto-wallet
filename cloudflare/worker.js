@@ -1990,8 +1990,8 @@ return json({ message: 'درخواست واریز رد شد.' });
       const result = await DB.batch([
         DB.prepare("UPDATE users SET balance_units=balance_units+?, balance=(balance_units+?)/1000000.0 WHERE id=? AND EXISTS(SELECT 1 FROM deposits WHERE id=? AND json_extract(data_json,'$.status')='pending') AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
           .bind(amountUnits,amountUnits,user.id,deposit.id,eventId),
-        DB.prepare("INSERT INTO ledger (id,event_id,user_id,data_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM deposits WHERE id=? AND json_extract(data_json,'$.status')='pending') AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
-          .bind(entry.id, eventId, user.id, JSON.stringify(entry), deposit.id, eventId),
+        DB.prepare("INSERT INTO ledger (id,event_id,user_id,data_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM users WHERE id=?) AND EXISTS(SELECT 1 FROM deposits WHERE id=? AND json_extract(data_json,'$.status')='pending') AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
+          .bind(entry.id, eventId, user.id, JSON.stringify(entry), user.id, deposit.id, eventId),
         DB.prepare("UPDATE deposits SET data_json=? WHERE id=? AND json_extract(data_json,'$.status')='pending' AND EXISTS(SELECT 1 FROM ledger WHERE id=? AND event_id=? AND user_id=?)")
           .bind(JSON.stringify(deposit),deposit.id,entry.id,eventId,user.id)
       ]);
