@@ -1,3 +1,4 @@
+import {runStabilityCheck} from './veltrix-stability.js';
 import {syncTronDeposits} from './tron-sync.js';
 import {toUnits} from './money.js';
 // VELTRIX_REGISTRATION_UNITS
@@ -2257,6 +2258,10 @@ export default {
   },
 
   async scheduled(controller,env,ctx){
+    if(controller.cron==='*/5 * * * *'){
+      return runStabilityCheck(controller,env);
+    }
+
 
     if(env.VELTRIX_MAINTENANCE_MODE==='true'){
       return;

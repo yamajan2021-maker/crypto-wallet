@@ -36,7 +36,8 @@
   ],
   "triggers": {
     "crons": [
-      "* * * * *"
+      "* * * * *",
+      "*/5 * * * *"
     ]
   },
   "vars": {
@@ -62,5 +63,8 @@
         "max_concurrency": 1
       }
     ]
+  },
+  "version_metadata": {
+    "binding": "VELTRIX_VERSION_METADATA"
   }
 }
