@@ -11,7 +11,9 @@ import {creditConfirmedTransfer} from './chain-credit.js';
 
 export async function syncTronDeposits(env,limit=5){
 
- if(env.VELTRIX_CHAIN_CREDIT_ENABLED!=='true'){
+ const dryRun=env.VELTRIX_SCANNER_DRY_RUN==='true';
+
+ if(!dryRun && env.VELTRIX_CHAIN_CREDIT_ENABLED!=='true'){
   return {enabled:false};
  }
 
@@ -45,7 +47,8 @@ export async function syncTronDeposits(env,limit=5){
 
  const stats={
   enabled:true,
-  blocks:0,
+   dryRun,
+   blocks:0,
   transfers:0,
   credited:0,
   duplicates:0,
@@ -77,6 +80,10 @@ export async function syncTronDeposits(env,limit=5){
    }
 
 
+
+   if(dryRun){
+    throw new Error('DRY_RUN_KNOWN_DEPOSIT_FOUND');
+   }
 
    const result=await creditConfirmedTransfer(
     DB,transfer,receipt,owner

@@ -2212,7 +2212,10 @@ export default {
       return;
     }
 
-    if(env.VELTRIX_CHAIN_CREDIT_ENABLED !== 'true'){
+    if(
+      env.VELTRIX_CHAIN_CREDIT_ENABLED !== 'true' &&
+      env.VELTRIX_SCANNER_DRY_RUN !== 'true'
+    ){
       console.log('VELTRIX scanner disabled');
       return;
     }
