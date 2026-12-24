@@ -2230,7 +2230,7 @@ export default {
         b.mode!==mode ||
         !Number.isInteger(b.hops) ||
         b.hops<1 ||
-        b.hops>4 ||
+        b.hops>(dry?8:4) ||
         !Number.isFinite(b.createdAt) ||
         Date.now()-b.createdAt<0 ||
         Date.now()-b.createdAt>120000
@@ -2246,7 +2246,7 @@ export default {
         JSON.stringify(result)
       );
 
-      if((dry ? result.blocks>0 && result.more : result.blocks===6) && b.hops<4){
+      if((dry ? result.blocks>0 && result.more : result.blocks===6) && b.hops<(dry?8:4)){
         await env.TRON_SCAN_QUEUE.send({
           ...b,
           hops:b.hops+1
