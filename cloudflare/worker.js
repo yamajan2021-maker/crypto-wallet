@@ -2246,7 +2246,7 @@ export default {
         JSON.stringify(result)
       );
 
-      if(result.blocks===6 && b.hops<4){
+      if((dry ? result.blocks>0 && result.more : result.blocks===6) && b.hops<4){
         await env.TRON_SCAN_QUEUE.send({
           ...b,
           hops:b.hops+1
@@ -2285,7 +2285,7 @@ export default {
       JSON.stringify(result)
     );
 
-    if(result.blocks===6){
+    if(dry ? result.blocks>0 && result.more : result.blocks===6){
       await env.TRON_SCAN_QUEUE.send({
         type:'tron-catchup',
         mode:dry?'dry':'financial',

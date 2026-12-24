@@ -76,7 +76,8 @@ export async function syncTronDeposits(env,limit=5){
    }
   }
 
-  while(cursor.height<end){
+  try{
+    while(cursor.height<end){
 
 await renewIfNeeded();
 
@@ -139,7 +140,21 @@ await renewIfNeeded();
   stats.lastBlock=cursor.height;
  }
 
- return stats;
+
+    }catch(error){
+      if(!dryRun ||
+         error.message!=='SCANNER_DB_BUDGET_EXHAUSTED' ||
+         stats.blocks===0){
+        throw error;
+      }
+      stats.budgetStopped=true;
+    }
+
+    stats.more=cursor.height<confirmed;
+    stats.dbOperations=budget.used();
+
+    return stats;
+
 
  }finally{
   await releaseTronLock(rawDB,owner);
