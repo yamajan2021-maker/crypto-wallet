@@ -2246,7 +2246,7 @@ export default {
         JSON.stringify(result)
       );
 
-      if((dry ? result.blocks>0 && result.more : result.blocks===6) && b.hops<(dry?8:4)){
+      if((dry ? result.blocks>0 && result.more : result.blocks===6) && b.hops < (dry ? 4 : 4)){
         await env.TRON_SCAN_QUEUE.send({
           ...b,
           hops:b.hops+1
@@ -2278,7 +2278,7 @@ export default {
 
     if(!dry&&!financial)return;
 
-    const result=await syncTronDeposits(env,6);
+    const result=await syncTronDeposits(env,dry ? 18 : 6);
 
     console.log(
       'VELTRIX scanner result',
