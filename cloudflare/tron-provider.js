@@ -22,7 +22,10 @@ export async function tronRequest(env, method, body = {}) {
   throw new Error('CHAINSTACK_TOKEN_MISSING');
  }
 
- for (let attempt = 0; attempt < 4; attempt++) {
+ const dry=env.VELTRIX_SCANNER_DRY_RUN==='true';
+    const attempts=dry?2:4;
+    const timeout=dry?8000:30000;
+    for (let attempt=0; attempt<attempts; attempt++) {
 
   let response;
 
@@ -34,10 +37,10 @@ export async function tronRequest(env, method, body = {}) {
      'x-token': token
     },
     body: JSON.stringify(body),
-    signal: AbortSignal.timeout(30000)
+    signal: AbortSignal.timeout(timeout)
    });
   } catch {
-   if (attempt === 3) {
+   if (attempt===attempts-1) {
     throw new Error('TRON_CONNECTION_FAILED');
    }
    await sleep(1000 * 2 ** attempt);
@@ -51,7 +54,7 @@ export async function tronRequest(env, method, body = {}) {
   if (response.status === 429 ||
       response.status >= 500) {
 
-   if (attempt === 3) {
+   if (attempt===attempts-1) {
     throw new Error('TRON_RETRY_LIMIT');
    }
 

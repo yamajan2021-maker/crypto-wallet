@@ -1,7 +1,7 @@
-export async function acquireTronLock(DB){
+export async function acquireTronLock(DB,ttl=600000){
  const owner=crypto.randomUUID();
  const now=Date.now();
- const expires=now+600000;
+ const expires=now+ttl;
 
  const row=await DB.prepare(`
   INSERT INTO blockchain_scan_locks
@@ -17,7 +17,7 @@ export async function acquireTronLock(DB){
  return row?.owner===owner ? owner : null;
 }
 
-export async function renewTronLock(DB,owner){
+export async function renewTronLock(DB,owner,ttl=600000){
  const now=Date.now();
 
  const result=await DB.prepare(`
@@ -26,7 +26,7 @@ export async function renewTronLock(DB,owner){
   WHERE network='TRC20'
    AND owner=?
    AND expires_at>?
- `).bind(now+600000,owner,now).run();
+ `).bind(now+ttl,owner,now).run();
 
  if(result.meta?.changes!==1){
   throw new Error('SCANNER_LOCK_LOST');

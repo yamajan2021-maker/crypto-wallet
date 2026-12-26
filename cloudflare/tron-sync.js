@@ -37,7 +37,9 @@ export async function syncTronDeposits(env,limit=5){
   const budget=createScannerBudget(rawDB,dryRun ? 44 : 36);
   const DB=budget.DB;
 
- const owner=await acquireTronLock(DB);
+ const lockTTL=dryRun?90000:600000;
+    const started=Date.now();
+    const owner=await acquireTronLock(DB,lockTTL);
 
  if(!owner){
   return {enabled:true,skipped:true,reason:'SCANNER_BUSY'};
@@ -73,14 +75,18 @@ export async function syncTronDeposits(env,limit=5){
  let lastRenew=Date.now();
 
   async function renewIfNeeded(){
-   if(Date.now()-lastRenew>=60000){
-    await renewTronLock(DB,owner);
+   if(Date.now()-lastRenew>=(dryRun?20000:60000)){
+    await renewTronLock(DB,owner,lockTTL);
     lastRenew=Date.now();
    }
   }
 
   try{
     while(cursor.height<end){
+        if(dryRun && Date.now()-started>=25000){
+            stats.timeStopped=true;
+            break;
+        }
 
 await renewIfNeeded();
 
@@ -153,11 +159,19 @@ await renewIfNeeded();
 
     stats.more=cursor.height<confirmed;
     stats.dbOperations=budget.used();
+    stats.elapsedMs=Date.now()-started;
 
     return stats;
 
 
- }finally{
-  await releaseTronLock(rawDB,owner);
+ }catch(error){
+        console.error('VELTRIX_SCANNER_ERROR',{
+            reason:error?.message||'UNKNOWN',
+            elapsedMs:Date.now()-started,
+            dryRun
+        });
+        throw error;
+    }finally{
+        await releaseTronLock(rawDB,owner);
  }
 }

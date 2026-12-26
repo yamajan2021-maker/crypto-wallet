@@ -2233,7 +2233,7 @@ export default {
         b.hops>(dry?8:4) ||
         !Number.isFinite(b.createdAt) ||
         Date.now()-b.createdAt<0 ||
-        Date.now()-b.createdAt>120000
+        Date.now()-b.createdAt>(dry?300000:120000)
       ){
         message.ack();
         continue;
