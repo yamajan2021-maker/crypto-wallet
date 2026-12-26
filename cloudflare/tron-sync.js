@@ -73,6 +73,7 @@ export async function syncTronDeposits(env,limit=5){
  };
 
  let lastRenew=Date.now();
+ const prefetched=new Map();
 
   async function renewIfNeeded(){
    if(Date.now()-lastRenew>=(dryRun?20000:60000)){
@@ -90,9 +91,47 @@ export async function syncTronDeposits(env,limit=5){
 
 await renewIfNeeded();
 
-  const block=await scanBlock(
-   env,cursor.height+1,cursor.hash
+
+// VELTRIX_BOUNDED_PREFETCH
+let block;
+
+if(dryRun){
+ const next=cursor.height+1;
+
+ if(!prefetched.has(next)){
+  const heights=[];
+  for(let h=next;h<=Math.min(end,next+2);h++){
+   heights.push(h);
+  }
+
+  const results=await Promise.allSettled(
+   heights.map(h=>scanBlock(env,h,null))
   );
+
+  for(let i=0;i<heights.length;i++){
+   prefetched.set(heights[i],results[i]);
+  }
+ }
+
+ const item=prefetched.get(next);
+ prefetched.delete(next);
+
+ if(item.status!=='fulfilled'){
+  throw item.reason;
+ }
+
+ block=item.value;
+
+ if(block.height!==next ||
+    block.parentHash!==cursor.hash){
+  throw new Error('BLOCK_CONTINUITY_ERROR');
+ }
+}else{
+ block=await scanBlock(
+  env,cursor.height+1,cursor.hash
+ );
+}
+
 
 
   const state=await DB.prepare(
