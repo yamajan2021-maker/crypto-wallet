@@ -1,3 +1,4 @@
+import {cachedRecipients} from './recipient-cache.mjs';
 import {recordLegacyTransfers} from './tron-legacy-watch.js';
 import {createScannerBudget} from './tron-db-budget.js';
 import {
@@ -12,6 +13,8 @@ import {getCursor,advanceCursor} from './tron-cursor.js';
 import {creditConfirmedTransfer} from './chain-credit.js';
 
 export async function syncTronDeposits(env,limit=5){
+ const recipientCache={revision:null,addresses:null};
+
 
  const dryRun=env.VELTRIX_SCANNER_DRY_RUN==='true';
 
@@ -31,7 +34,7 @@ export async function syncTronDeposits(env,limit=5){
  }
 
  const rawDB=env.DB;
-  const budget=createScannerBudget(rawDB,36);
+  const budget=createScannerBudget(rawDB,dryRun ? 44 : 36);
   const DB=budget.DB;
 
  const owner=await acquireTronLock(DB);
@@ -99,9 +102,7 @@ await renewIfNeeded();
     await recordLegacyTransfers(DB,block);
 
       // VELTRIX_BATCH_ADDRESS_FILTER
-  const known=await findKnownRecipients(
-   DB,block.transfers
-  );
+  const known=await cachedRecipients(DB,block.transfers,revision,recipientCache,findKnownRecipients);
 
   for(const {transfer,receipt} of block.transfers){
 
