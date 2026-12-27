@@ -1940,3 +1940,22 @@ body:not(:has(.theme-light)){
  overflow-wrap:anywhere;
  user-select:all;
 }
+
+
+/* VELTRIX FOOTER SCROLL FIX */
+html, body {
+  overscroll-behavior-y: none;
+}
+
+.dashboard:not(.admin-dashboard) {
+  overscroll-behavior-y: none;
+}
+
+.vx-brand-footer {
+  flex-shrink: 0;
+  margin-bottom: 0 !important;
+}
+
+.vx-brand-footer:last-child {
+  margin-bottom: 0 !important;
+}

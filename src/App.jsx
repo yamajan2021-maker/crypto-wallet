@@ -1621,39 +1621,16 @@ setMessage('');
       <h1 className="vx-transfer-title">{({fa:"واریز",en:"Deposit",ps:"زیرمه",ar:"إيداع",ur:"جمع",tr:"Yatır",ru:"Пополнить",zh:"充值"})[language]||"Deposit"}</h1>
       <h2>دریافت USDT</h2>
       <p className="notice">شبکه دریافت: TRC20 (TRON). فقط USDT روی همین شبکه ارسال شود.</p>
-      <button type="button" onClick={loadReceiveAddress} disabled={receiveBusy}>
-        {receiveBusy ? 'در حال دریافت آدرس...' : 'ایجاد / نمایش آدرس دریافت'}
+      <button className="submit" type="button" onClick={loadReceiveAddress} disabled={receiveBusy}>
+        {receiveBusy ? 'در حال دریافت آدرس...' : 'دریافت آدرس USDT'}
       </button>
+      {message && <p className="notice" role="status">{message}</p>}
       {receiveAddress && <div className="notice">
         <p>آدرس دریافت USDT (TRC20):</p>
         <p style={{wordBreak:'break-all'}}>{receiveAddress}</p>
         <button type="button" onClick={copyReceiveAddress}>کپی آدرس</button>
       </div>}
-      <p className="notice">تا فعال‌شدن تأیید بلاکچین و ثبت خودکار واریز، هیچ پول واقعی ارسال نکنید.</p>
-      <h2 id="vx-deposit-area">{t("depositRequest")}</h2>
-      <p className="notice">{t("depositNotice")}</p>
-      <form onSubmit={submitDeposit}>
-        <label>{t("amountUSDT")}</label>
-        <input type="number" min="0.00000001" step="0.00000001" value={depositAmount} onChange={e=>setDepositAmount(e.target.value)} required/>
-        <label>{t("paymentMethod")}</label>
-        <select value={depositMethod} onChange={e=>setDepositMethod(e.target.value)}>
-          <option value="انتقال دستی">{t("manualTransfer")}</option>
-          <option value="صرافی">{t("exchange")}</option>
-          <option value="انتقال بانکی">{t("bankTransfer")}</option>
-          <option value="روش دیگر">{t("otherMethod")}</option>
-        </select>
-        <label>{t("network")}</label>
-        <select value={depositNetwork} onChange={e=>setDepositNetwork(e.target.value)}>
-          <option>TRC20</option>
-          <option>ERC20</option>
-          <option>BEP20</option>
-          <option value="انتقال بانکی">{t("bankTransfer")}</option>
-          <option value="سایر">{t("other")}</option>
-        </select>
-        <label>{t("reference")}</label>
-        <input value={depositReference} onChange={e=>setDepositReference(e.target.value)} required minLength="3"/>
-        <button className="submit">{t("submitDeposit")}</button>
-      </form>
+      <p className="notice">واریز فعلاً غیرفعال است. لطفاً وجهی ارسال نکنید.</p>
       <h2>{t("myDeposits")}</h2>
       {deposits.length===0?<p>{t("noDeposits")}</p>:deposits.map(d=><div className="coin" key={d.id}>
         <div>
@@ -2187,7 +2164,8 @@ setMessage('');
 <button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
 
 
-    <footer dir="ltr" style={{textAlign:"center",margin:"32px 0 20px",padding:"24px 12px"}}>
+    {message && page!=='واریز' && <p role="status">{message}</p>}
+    <footer className="vx-brand-footer" dir="ltr" style={{textAlign:"center",margin:"32px 0 0",padding:"24px 12px 8px"}}>
       <svg viewBox="0 0 80 75" width="48" height="45" aria-hidden="true">
         <path d="M13 12L26 23L40 6L54 23L67 12L61 31H19Z" fill="#D4AF37"/>
         <path d="M18 38H30L40 59L50 38H62L40 73Z" fill="#D4AF37"/>
@@ -2206,7 +2184,6 @@ setMessage('');
         All Rights Reserved.
       </div>
     </footer>
-    <p>{message}</p>
   </main>;
 }
 
