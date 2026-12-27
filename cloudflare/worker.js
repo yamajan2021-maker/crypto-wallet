@@ -1127,13 +1127,21 @@ if (method === 'POST' && path === '/api/login') {
       env.VELTRIX_DEPOSITS_ENABLED === 'true' &&
       env.VELTRIX_PUBLIC_DEPOSITS_READY === 'true';
 
-    const pilotId = String(
-      env.VELTRIX_PILOT_USER_ID || ''
+    const pilotHash = String(
+      env.VELTRIX_PILOT_USER_HASH || ''
     ).trim();
 
     const pilotEnabled =
-      pilotId !== '' &&
-      String(auth.user.id) === pilotId;
+      /^[a-f0-9]{64}$/.test(pilotHash) &&
+      Array.from(
+        new Uint8Array(
+          await crypto.subtle.digest(
+            'SHA-256',
+            new TextEncoder().encode(String(auth.user.id))
+          )
+        ),
+        b=>b.toString(16).padStart(2,'0')
+      ).join('') === pilotHash;
 
     if (
       env.VELTRIX_DEPOSITS_PAUSED === 'true' ||
