@@ -139,6 +139,7 @@ import {
 } from '@simplewebauthn/browser';
 import React,{useEffect,useState,useRef} from 'react';
 import { VELTRIX_TRANSLATIONS } from './translations.js';
+import { vxText, vxUi, vxWithdrawalStatus } from './system-i18n.js';
 import './App.css';
 import './VeltrixBlue.css';
 import MarketChart from './MarketChart.jsx';
@@ -210,7 +211,7 @@ function makeVeltrixAvatar(i){
 
 
 
-function VxNotificationSwitch({token,kind,label}){
+function VxNotificationSwitch({token,kind,label,language}){
   const [enabled,setEnabled]=useState(false);
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
@@ -252,7 +253,7 @@ function VxNotificationSwitch({token,kind,label}){
   return <div className="vx-notice-row">
     <div>
       <span>{label}</span>
-      {error&&<small role="alert">{error}</small>}
+      {error&&<small role="alert">{vxText(error,language)}</small>}
     </div>
     <button type="button"
       role="switch"
@@ -266,8 +267,7 @@ function VxNotificationSwitch({token,kind,label}){
   </div>;
 }
 
-function WalletApp(){
-  const [language,setLanguage]=useState(()=>localStorage.getItem("veltrix_language")||"en");
+function WalletApp({language,setLanguage}){
   const pageDirection=VELTRIX_RTL.includes(language)?"rtl":"ltr";
   const AUTH_TEXT={en:["Register","Login","Create Account","Welcome","Full Name","Referral Code (Optional)","Email","Password","Please wait","Send Email Verification Code","Log In","Forgot your password?","Six-digit code sent to your email","Verifying...","Verify Email and Create Account","Change Registration Details"],fa:["ثبت‌نام","ورود","ایجاد حساب","خوش آمدید","نام کامل","کد دعوت (اختیاری)","ایمیل","رمز عبور","لطفاً صبر کنید","ارسال کد تأیید ایمیل","ورود به حساب","گذرواژه را فراموش کرده‌اید؟","کد شش‌رقمی ارسال‌شده به ایمیل","در حال تأیید...","تأیید ایمیل و ساخت حساب","تغییر اطلاعات ثبت‌نام"],ps:["ثبت‌نام","ننوتل","حساب جوړول","ښه راغلاست","بشپړ نوم","د بلنې کوډ (اختیاري)","برېښنالیک","پټنوم","مهرباني وکړئ انتظار وکړئ","د برېښنالیک تایید کوډ ولېږئ","ننوتل","پټنوم مو هېر شوی؟","شپږ عددي کوډ ستاسو برېښنالیک ته لېږل شوی","تایید روان دی...","برېښنالیک تایید او حساب جوړ کړئ","د ثبت معلومات بدل کړئ"],ar:["إنشاء حساب","تسجيل الدخول","إنشاء حساب جديد","مرحباً بك","الاسم الكامل","رمز الدعوة (اختياري)","البريد الإلكتروني","كلمة المرور","يرجى الانتظار","إرسال رمز التحقق","دخول","هل نسيت كلمة المرور؟","تم إرسال رمز من ستة أرقام إلى بريدك","جارٍ التحقق...","تأكيد البريد وإنشاء الحساب","تغيير بيانات التسجيل"],ur:["رجسٹر کریں","لاگ ان","اکاؤنٹ بنائیں","خوش آمدید","پورا نام","دعوتی کوڈ (اختیاری)","ای میل","پاس ورڈ","انتظار کریں","تصدیقی کوڈ بھیجیں","اکاؤنٹ میں داخل ہوں","پاس ورڈ بھول گئے؟","چھ ہندسوں کا کوڈ ای میل پر بھیجا گیا","تصدیق ہو رہی ہے...","ای میل کی تصدیق اور اکاؤنٹ بنائیں","رجسٹریشن کی معلومات تبدیل کریں"],tr:["Kayıt Ol","Giriş","Hesap Oluştur","Hoş Geldiniz","Ad Soyad","Davet Kodu (İsteğe Bağlı)","E-posta","Şifre","Lütfen bekleyin","E-posta Doğrulama Kodu Gönder","Hesaba Giriş","Şifrenizi mi unuttunuz?","E-postanıza gönderilen altı haneli kod","Doğrulanıyor...","E-postayı Doğrula ve Hesap Oluştur","Kayıt Bilgilerini Değiştir"],ru:["Регистрация","Вход","Создать аккаунт","Добро пожаловать","Полное имя","Код приглашения (необязательно)","Электронная почта","Пароль","Подождите","Отправить код подтверждения","Войти в аккаунт","Забыли пароль?","Шестизначный код отправлен на вашу почту","Проверка...","Подтвердить почту и создать аккаунт","Изменить данные регистрации"],zh:["注册","登录","创建账户","欢迎","姓名","邀请码（可选）","电子邮箱","密码","请稍候","发送邮箱验证码","登录账户","忘记密码？","已向您的邮箱发送六位验证码","正在验证...","验证邮箱并创建账户","修改注册信息"]};
   const at=i=>AUTH_TEXT[language]?.[i]||AUTH_TEXT.en[i];
@@ -747,7 +747,7 @@ function WalletApp(){
 
   async function refreshUser(){
     if(!token)return;
-    try{await loadUser(token);setMessage('اطلاعات به‌روز شد.');}
+    try{await loadUser(token);setMessage(t('informationUpdated'));}
     catch(e){setMessage(e.message);}
   }
 
@@ -1170,28 +1170,28 @@ function logout(){
     return <main className={"app dashboard theme-"+userTheme} dir={pageDirection}>
 
 
-      <h2>در حال دریافت اطلاعات مدیریت...</h2>
-      <button className="submit" onClick={enterAdmin}>بارگذاری پنل</button>
+      <h2>{vxUi("در حال دریافت اطلاعات مدیریت...",language)}</h2>
+      <button className="submit" onClick={enterAdmin}>{vxUi("بارگذاری پنل",language)}</button>
 
     <section className="panel">
-      <h2>درخواست‌های واریز</h2>
-      {adminDeposits.length===0&&<p>درخواستی برای واریز ثبت نشده است.</p>}
+      <h2>{vxUi("درخواست‌های واریز",language)}</h2>
+      {adminDeposits.length===0&&<p>{vxUi("درخواستی برای واریز ثبت نشده است.",language)}</p>}
       {adminDeposits.map(d=><div className="coin" key={d.id}>
         <div>
           <strong>{d.amount} USDT</strong>
-          <small>روش: {d.method} • شبکه: {d.network}</small>
-          <small>شماره پیگیری: {d.reference}</small>
-          <small>شناسه کاربر: {d.userId}</small>
-          <small>وضعیت: {d.status}</small>
+          <small>{t('paymentMethod')}: {d.method} • {t('network')}: {d.network}</small>
+          <small>{t('reference')}: {d.reference}</small>
+          <small>{vxUi("شناسه کاربر",language)}: {d.userId}</small>
+          <small>{t('status')}: {['pending','approved','rejected'].includes(d.status)?t(d.status):d.status}</small>
         </div>
         {d.status==='pending'&&<>
-          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'approve'})}>تأیید و افزودن به موجودی</button>
-          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'reject'})}>رد درخواست</button>
+          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'approve'})}>{vxUi("تأیید و افزودن به موجودی",language)}</button>
+          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'reject'})}>{vxUi("رد درخواست",language)}</button>
         </>}
       </div>)}
     </section>
 
-    <p>{message}</p>
+    <p>{vxText(message,language)}</p>
     </main>;
   }
 
@@ -1199,7 +1199,7 @@ function logout(){
 
 
     <header className="topbar">
-      <strong>پنل مدیریت VELTRIX WALLET</strong>
+      <strong>{vxUi("پنل مدیریت VELTRIX WALLET",language)}</strong>
       <button className="logout" onClick={async()=>{
         try {
           await request('/admin/logout',adminToken,{method:'POST'});
@@ -1211,33 +1211,33 @@ function logout(){
         } catch(e) {
           setMessage('خروج انجام نشد: '+e.message);
         }
-      }}>خروج مدیر</button>
+      }}>{vxUi("خروج مدیر",language)}</button>
     </header>
     <section className="balance-card">
-      <p>مدیریت صرافی</p>
+      <p>{vxUi("مدیریت صرافی",language)}</p>
       <h1>{stats?.totalUsers??adminUsers.length}</h1>
-      <p>تعداد کاربران</p>
-      <button className="submit" onClick={enterAdmin}>تازه‌سازی اطلاعات</button>
+      <p>{vxUi("تعداد کاربران",language)}</p>
+      <button className="submit" onClick={enterAdmin}>{vxUi("تازه‌سازی اطلاعات",language)}</button>
     </section>
     <section className="panel">
-      <h2>تنظیمات ظاهری سایت</h2>
-      <label>نام سایت</label>
+      <h2>{vxUi("تنظیمات ظاهری سایت",language)}</h2>
+      <label>{vxUi("نام سایت",language)}</label>
       <input value={siteSettings.siteName||""} onChange={e=>setSiteSettings(v=>({...v,siteName:e.target.value}))}/>
-      <label>عنوان اصلی</label>
+      <label>{vxUi("عنوان اصلی",language)}</label>
       <input value={siteSettings.siteTitle||""} onChange={e=>setSiteSettings(v=>({...v,siteTitle:e.target.value}))}/>
-      <label>توضیحات سایت</label>
+      <label>{vxUi("توضیحات سایت",language)}</label>
       <textarea value={siteSettings.siteDescription||""} onChange={e=>setSiteSettings(v=>({...v,siteDescription:e.target.value}))}/>
-      <label>لینک تصویر لوگو</label>
+      <label>{vxUi("لینک تصویر لوگو",language)}</label>
       <input value={siteSettings.siteLogo||""} onChange={e=>setSiteSettings(v=>({...v,siteLogo:e.target.value}))}/>
-      <label>رنگ اصلی</label>
+      <label>{vxUi("رنگ اصلی",language)}</label>
       <input type="color" value={siteSettings.primaryColor||"#c6a84b"} onChange={e=>setSiteSettings(v=>({...v,primaryColor:e.target.value}))}/>
-      <label>حالت نمایش</label>
+      <label>{vxUi("حالت نمایش",language)}</label>
       <select value={siteSettings.theme||"dark"} onChange={e=>setSiteSettings(v=>({...v,theme:e.target.value}))}>
-        <option value="dark">شب</option>
-        <option value="light">روز</option>
-        <option value="auto">خودکار</option>
+        <option value="dark">{vxUi("شب",language)}</option>
+        <option value="light">{vxUi("روز",language)}</option>
+        <option value="auto">{vxUi("خودکار",language)}</option>
       </select>
-      <label>اندازه فونت</label>
+      <label>{vxUi("اندازه فونت",language)}</label>
       <input type="number" min="12" max="24" value={siteSettings.fontSize||16} onChange={e=>setSiteSettings(v=>({...v,fontSize:Number(e.target.value)}))}/>
       <button className="submit" onClick={async()=>{
         try{
@@ -1245,77 +1245,77 @@ function logout(){
           setSiteSettings(v=>({...v,...(r.settings||{})}));
           setMessage(r.message||"تنظیمات ذخیره شد.");
         }catch(e){setMessage(e.message);}
-      }}>ذخیره تنظیمات سایت</button>
+      }}>{vxUi("ذخیره تنظیمات سایت",language)}</button>
     </section>
 
     <section className="panel">
-      <h2>مدیریت منوی سایت</h2>
-      <p>ترتیب نمایش گزینه‌ها را تنظیم کن یا گزینه‌های موجود را اضافه و حذف کن.</p>
+      <h2>{vxUi("مدیریت منوی سایت",language)}</h2>
+      <p>{vxUi("ترتیب نمایش گزینه‌ها را تنظیم کن یا گزینه‌های موجود را اضافه و حذف کن.",language)}</p>
       {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).map((item,index)=><div className="coin" key={item}>
-        <strong>{item}</strong>
+        <strong>{vxText(item,language)}</strong>
         <select value={siteSettings.menuIcons?.[item]||"📌"} onChange={e=>setSiteSettings(v=>({...v,menuIcons:{...(v.menuIcons||{}),[item]:e.target.value}}))}>
           {["🏠","👛","💸","👥","🎯","📜","🛡️","⚙️","💱","🔔","📊","⭐","📩","🌐","📌"].map(icon=><option key={icon} value={icon}>{icon}</option>)}
         </select>
         <div>
           <button type="button" disabled={index===0} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index-1],a[index]]=[a[index],a[index-1]];return {...v,menuItems:a};})}>↑</button>
           <button type="button" disabled={index===((siteSettings.menuItems?.length||8)-1)} onClick={()=>setSiteSettings(v=>{const a=[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'])];[a[index+1],a[index]]=[a[index],a[index+1]];return {...v,menuItems:a};})}>↓</button>
-          <button type="button" onClick={()=>setSiteSettings(v=>({...v,menuItems:(v.menuItems?.length?[...v.menuItems]:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter((_,i)=>i!==index)}))}>حذف</button>
+          <button type="button" onClick={()=>setSiteSettings(v=>({...v,menuItems:(v.menuItems?.length?[...v.menuItems]:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter((_,i)=>i!==index)}))}>{vxUi("حذف",language)}</button>
         </div>
       </div>)}
       <select id="add-site-menu-item" defaultValue="">
-        <option value="">افزودن گزینه موجود...</option>
-        {['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'].filter(x=>!(siteSettings.menuItems||[]).includes(x)).map(x=><option key={x} value={x}>{x}</option>)}
+        <option value="">{vxUi("افزودن گزینه موجود...",language)}</option>
+        {['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'].filter(x=>!(siteSettings.menuItems||[]).includes(x)).map(x=><option key={x} value={x}>{vxText(x,language)}</option>)}
       </select>
-      <button type="button" onClick={()=>{const el=document.getElementById('add-site-menu-item');if(el?.value){setSiteSettings(v=>({...v,menuItems:[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']),el.value]}));el.value='';}}}>افزودن گزینه</button>
-      <button className="submit" onClick={async()=>{try{const r=await request('/admin/settings',adminToken,{method:'PATCH',body:JSON.stringify({menuItems:siteSettings.menuItems||['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'],menuIcons:siteSettings.menuIcons||{}})});setMessage(r.message||'منو ذخیره شد.');}catch(e){setMessage(e.message);}}}>ذخیره منو</button>
+      <button type="button" onClick={()=>{const el=document.getElementById('add-site-menu-item');if(el?.value){setSiteSettings(v=>({...v,menuItems:[...(v.menuItems?.length?v.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']),el.value]}));el.value='';}}}>{vxUi("افزودن گزینه",language)}</button>
+      <button className="submit" onClick={async()=>{try{const r=await request('/admin/settings',adminToken,{method:'PATCH',body:JSON.stringify({menuItems:siteSettings.menuItems||['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات'],menuIcons:siteSettings.menuIcons||{}})});setMessage(r.message||'منو ذخیره شد.');}catch(e){setMessage(e.message);}}}>{vxUi("ذخیره منو",language)}</button>
     </section>
 <section className="panel">
-      <h2>کاربران</h2>
+      <h2>{vxUi("کاربران",language)}</h2>
       {adminUsers.map(u=><div className="coin" key={u.id}>
         <div>
           <button type="button"
             onClick={()=>setAdminSelectedUser(v=>v===u.id?null:u.id)}>
-            {u.name} {u.surname||''} — جزئیات
+            {u.name} {u.surname||''} — {vxUi("جزئیات",language)}
           </button>
           <small>{u.email}</small>
-          <small>شناسه: {u.id}</small>
+          <small>{vxUi("شناسه",language)}: {u.id}</small>
         </div>
         {adminSelectedUser===u.id&&
           <div className="vx-user-details">
             {[
-              ['اسم',u.firstName||u.name],
-              ['تخلص',u.surname],
-              ['کشور',countryLabel(u.country)],
-              ['ولایت',u.province],
-              ['شماره موبایل',u.mobile],
-              ['تأیید موبایل','تأیید نشده'],
-              ['ایمیل',u.email],
-              ['کد دعوت',u.referralCode],
+              [t('firstName'),u.firstName||u.name],
+              [t('lastName'),u.surname],
+              [t('country'),countryLabel(u.country)],
+              [t('province'),u.province],
+              [t('mobileNumber'),u.mobile],
+              [vxUi("تأیید موبایل",language),vxUi("تأیید نشده",language)],
+              [t('email'),u.email],
+              [t('referralCode'),u.referralCode],
               ['شناسه معرف',u.referredBy],
-              ['دعوت‌شدگان',adminUsers.filter(x=>x.referredBy===u.id).length],
+              [t('invitedCount'),adminUsers.filter(x=>x.referredBy===u.id).length],
               ['تاریخ ثبت‌نام',u.createdAt],
-              ['احراز هویت',u.kycStatus],
+              [t('kyc'),u.kycStatus],
               ['وضعیت حساب',u.status],
-              ['موجودی',(u.balance||0)+' USDT']
+              [vxUi("موجودی",language),(u.balance||0)+' USDT']
             ].map(([label,value])=>
               <div className="vx-user-detail" key={label}>
-                <small>{label}</small>
-                <strong>{value??'ثبت نشده'}</strong>
+                <small>{vxUi(label,language)}</small>
+                <strong>{value??t('notRecorded')}</strong>
               </div>
             )}
           </div>
         }
         <div className="coin-right"><small>{u.kycStatus}</small><small>{u.balance||0} USDT</small></div>
-        <input type="text" inputMode="decimal" placeholder="مبلغ شارژ آزمایشی USDT" value={adminCreditAmounts[u.id]||''} onChange={e=>setAdminCreditAmounts(v=>({...v,[u.id]:e.target.value}))}/>
+        <input type="text" inputMode="decimal" placeholder={vxUi("مبلغ شارژ آزمایشی USDT",language)} value={adminCreditAmounts[u.id]||''} onChange={e=>setAdminCreditAmounts(v=>({...v,[u.id]:e.target.value}))}/>
         <button onClick={()=>{
           const raw=String(adminCreditAmounts[u.id]||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(',','.');
           const amount=Number(raw);
           if(!Number.isFinite(amount)||amount<=0||amount>1000){setMessage('مبلغ باید بیشتر از صفر و حداکثر ۱۰۰۰ USDT باشد.');return;}
           setAdminCreditConfirm({userId:u.id,amount});
           setMessage('مبلغ بررسی شد. برای ثبت، تأیید شارژ را بزن.');
-        }}>بررسی مبلغ</button>
+        }}>{vxUi("بررسی مبلغ",language)}</button>
         {adminCreditConfirm?.userId===u.id&&<div className="panel">
-          <p>تأیید شارژ آزمایشی {adminCreditConfirm.amount} USDT برای {u.name}؟</p>
+          <p>{vxUi("تأیید شارژ آزمایشی",language)} {adminCreditConfirm.amount} USDT {vxUi("برای",language)} {u.name}?</p>
           <button onClick={async()=>{
             try{
               const requestId='credit_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
@@ -1325,65 +1325,65 @@ function logout(){
               setAdminCreditConfirm(null);
               setMessage(r.message||'شارژ آزمایشی ثبت شد.');
             }catch(e){setMessage(e.message);}
-          }}>تأیید شارژ</button>
-          <button onClick={()=>setAdminCreditConfirm(null)}>لغو</button>
+          }}>{vxUi("تأیید شارژ",language)}</button>
+          <button onClick={()=>setAdminCreditConfirm(null)}>{vxUi("لغو",language)}</button>
         </div>}
-        <input type="password" autoComplete="new-password" minLength="8" placeholder="رمز جدید، حداقل ۸ حرف" value={adminResetPasswords[u.id]||''} onChange={e=>setAdminResetPasswords(v=>({...v,[u.id]:e.target.value}))}/>
-        <button onClick={async()=>{const pw=adminResetPasswords[u.id]||'';if(pw.length<8){setMessage('رمز جدید باید حداقل ۸ حرف باشد.');return;}if(!window.confirm('رمز این کاربر تغییر کند؟ نشست‌های قبلی او باطل می‌شود.'))return;try{const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/password',adminToken,{method:'POST',body:JSON.stringify({newPassword:pw})});setMessage(r.message||'رمز تغییر کرد.');setAdminResetPasswords(v=>({...v,[u.id]:''}));}catch(e){setMessage(e.message);}}}>تعیین رمز جدید</button>
+        <input type="password" autoComplete="new-password" minLength="8" placeholder={vxUi("رمز جدید، حداقل ۸ حرف",language)} value={adminResetPasswords[u.id]||''} onChange={e=>setAdminResetPasswords(v=>({...v,[u.id]:e.target.value}))}/>
+        <button onClick={async()=>{const pw=adminResetPasswords[u.id]||'';if(pw.length<8){setMessage('رمز جدید باید حداقل ۸ حرف باشد.');return;}if(!window.confirm(vxUi("رمز این کاربر تغییر کند؟ نشست‌های قبلی او باطل می‌شود.",language)))return;try{const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/password',adminToken,{method:'POST',body:JSON.stringify({newPassword:pw})});setMessage(r.message||'رمز تغییر کرد.');setAdminResetPasswords(v=>({...v,[u.id]:''}));}catch(e){setMessage(e.message);}}}>{vxUi("تعیین رمز جدید",language)}</button>
         <button onClick={()=>adminAction('/admin/users/'+u.id+'/status',{status:u.status==='blocked'?'active':'blocked'})}>
-          {u.status==='blocked'?'فعال‌سازی':'مسدودکردن'}
+          {u.status==='blocked'?vxUi("فعال‌سازی",language):vxUi("مسدودکردن",language)}
         </button>
       </div>)}
     </section>
     <section className="panel">
-      <h2>درخواست‌های احراز هویت</h2>
+      <h2>{vxUi("درخواست‌های احراز هویت",language)}</h2>
       {adminKyc.map(k=><div className="coin" key={k.id}>
         <div>
           <strong>{k.fullName}</strong>
           <small>{k.country} • {k.documentNumber}</small>
           {[['selfie','عکس سلفی'],['documentFront','روی مدرک'],['documentBack','پشت مدرک']].map(([kind,label])=><div key={kind}>
-            <button type="button" disabled={!k.photos?.[kind]} onClick={()=>showKycPhoto(k.id,kind)}>{label} — {k.photos?.[kind]?'نمایش عکس':'عکس موجود نیست'}</button>
-            {adminKycPhotos[k.id+':'+kind]&&<img src={adminKycPhotos[k.id+':'+kind]} alt={label} style={{display:'block',width:'100%',maxWidth:'280px',height:'auto',marginTop:'8px',borderRadius:'10px'}}/>}
+            <button type="button" disabled={!k.photos?.[kind]} onClick={()=>showKycPhoto(k.id,kind)}>{vxUi(label,language)} — {k.photos?.[kind]?vxUi("نمایش عکس",language):vxUi("عکس موجود نیست",language)}</button>
+            {adminKycPhotos[k.id+':'+kind]&&<img src={adminKycPhotos[k.id+':'+kind]} alt={vxUi(label,language)} style={{display:'block',width:'100%',maxWidth:'280px',height:'auto',marginTop:'8px',borderRadius:'10px'}}/>}
           </div>)}
         </div>
         {k.status==='pending'&&<>
-          <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'approve'})}>تأیید</button>
-          <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'reject'})}>رد</button>
+          <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'approve'})}>{vxUi("تأیید",language)}</button>
+          <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'reject'})}>{vxUi("رد",language)}</button>
         </>}
-        {k.status!=='pending'&&<small>وضعیت: {k.status}</small>}
+        {k.status!=='pending'&&<small>{t('status')}: {['pending','approved','rejected'].includes(k.status)?t(k.status):k.status}</small>}
       </div>)}
     </section>
     <section className="panel">
-      <h2>ساخت مأموریت جدید</h2>
+      <h2>{vxUi("ساخت مأموریت جدید",language)}</h2>
       <form onSubmit={createMission}>
-        <label>عنوان مأموریت</label>
+        <label>{vxUi("عنوان مأموریت",language)}</label>
         <input value={missionTitle} onChange={e=>setMissionTitle(e.target.value)} required/>
-        <label>توضیحات</label>
+        <label>{vxUi("توضیحات",language)}</label>
         <input value={missionDescription} onChange={e=>setMissionDescription(e.target.value)}/>
-        <label>لینک ویدیو</label>
+        <label>{vxUi("لینک ویدیو",language)}</label>
         <input value={missionVideo} onChange={e=>setMissionVideo(e.target.value)}/>
-        <label>پاداش USDT</label>
+        <label>{vxUi("پاداش USDT",language)}</label>
         <input type="number" value={missionReward} onChange={e=>setMissionReward(e.target.value)} required/>
-        <label>مدت ویدیو به ثانیه</label>
+        <label>{vxUi("مدت ویدیو به ثانیه",language)}</label>
         <input type="number" value={missionDuration} onChange={e=>setMissionDuration(e.target.value)} required/>
-        <button className="submit">ساخت مأموریت</button>
+        <button className="submit">{vxUi("ساخت مأموریت",language)}</button>
       </form>
     </section>
     <section className="panel">
-      <h2>درخواست‌های واریز</h2>
-      <p>تعداد درخواست‌ها: {adminDeposits.length} | در انتظار بررسی: {adminDeposits.filter(d=>d.status==='pending').length}</p>
-      {adminDeposits.length===0 && <p>درخواستی برای واریز ثبت نشده است.</p>}
+      <h2>{vxUi("درخواست‌های واریز",language)}</h2>
+      <p>{vxUi("تعداد درخواست‌ها",language)}: {adminDeposits.length} | {vxUi("در انتظار بررسی",language)}: {adminDeposits.filter(d=>d.status==='pending').length}</p>
+      {adminDeposits.length===0 && <p>{vxUi("درخواستی برای واریز ثبت نشده است.",language)}</p>}
       {adminDeposits.map(d=><div className="coin" key={d.id}>
         <div>
           <strong>{d.amount} USDT</strong>
-          <small>روش: {d.method} • شبکه: {d.network}</small>
-          <small>شماره پیگیری: {d.reference}</small>
-          <small>شناسه کاربر: {d.userId}</small>
-          <small>وضعیت: {d.status}</small>
+          <small>{t('paymentMethod')}: {d.method} • {t('network')}: {d.network}</small>
+          <small>{t('reference')}: {d.reference}</small>
+          <small>{vxUi("شناسه کاربر",language)}: {d.userId}</small>
+          <small>{t('status')}: {['pending','approved','rejected'].includes(d.status)?t(d.status):d.status}</small>
         </div>
         {d.status==='pending' && <>
-          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'approve'})}>تأیید و افزودن به موجودی</button>
-          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'reject'})}>رد درخواست</button>
+          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'approve'})}>{vxUi("تأیید و افزودن به موجودی",language)}</button>
+          <button onClick={()=>adminAction('/admin/deposits/'+d.id+'/review',{action:'reject'})}>{vxUi("رد درخواست",language)}</button>
         </>}
       </div>)}
     </section>
@@ -1392,50 +1392,50 @@ function logout(){
       <SupportCenter token={adminToken} language={language} admin/>
     </section>
     <section className="panel">
-      <h2>درخواست‌های برداشت</h2>
+      <h2>{vxUi("درخواست‌های برداشت",language)}</h2>
       {adminWithdrawals.map(w=><div className="coin" key={w.id}>
         <div>
           <strong>{w.amount} USDT</strong>
           <small>{w.network} • {w.address}</small>
-          <small>وضعیت: {{pending:'در انتظار بررسی',approved:'تأیید شده؛ پرداخت نشده',sending:'در حال ارسال',broadcast:'ارسال‌شده به شبکه',completed:'پرداخت تکمیل شد',rejected:'رد شده',unknown:'وضعیت نامشخص؛ نیازمند بررسی'}[w.status] || w.status}</small>
+          <small>{t('status')}: {vxWithdrawalStatus(w.status,language)}</small>
           {w.txid && <>
             <small style={{wordBreak:'break-all'}}>TXID: {w.txid}</small>
-            <small><a href={'https://tronscan.org/#/transaction/'+encodeURIComponent(w.txid)} target="_blank" rel="noopener noreferrer">مشاهده تراکنش در TronScan</a></small>
+            <small><a href={'https://tronscan.org/#/transaction/'+encodeURIComponent(w.txid)} target="_blank" rel="noopener noreferrer">{vxUi("مشاهده تراکنش در TronScan",language)}</a></small>
           </>}
         </div>
         {w.status==='pending'&&<>
-          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'approve'})}>تأیید</button>
-          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'reject'})}>رد</button>
+          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'approve'})}>{vxUi("تأیید",language)}</button>
+          <button onClick={()=>adminAction('/admin/withdrawals/'+w.id+'/review',{action:'reject'})}>{vxUi("رد",language)}</button>
         </>}
       </div>)}
     </section>
-    <p>{message}</p>
+    <p>{vxText(message,language)}</p>
   </main>;  if(!token)return <main className={"app theme-"+userTheme} dir={pageDirection}>
 
 
     <div className="logo" onClick={openAdmin} role="button" style={{cursor:"pointer"}}>{siteSettings.siteLogo?<img src={siteSettings.siteLogo} alt="لوگو" style={{width:42,height:42,objectFit:"contain"}}/> :<> <img className="vx-official-logo" src="/veltrix-transparent-logo.svg" alt="VELTRIX WALLET"/></>}</div>
     <h1>{siteSettings.siteName||"VELTRIX WALLET"}</h1>
-    <p className="veltrix-slogan">ASSET SECURITY, FINANCIAL FREEDOM.</p>
+    <p className="veltrix-slogan">{t('brandSlogan')}</p>
     <div className="auth-preferences">
 
 <button type="button" className="theme-toggle" onClick={()=>setUserTheme(userTheme==='dark'?'light':'dark')} title={userTheme==='dark'?'Light mode':'Dark mode'}>{userTheme==='dark'?'🌙':'☀️'}</button></div>
     <p className="subtitle">{({en:"Your Digital Wallet",fa:"کیف پول دیجیتال شما",ps:"ستاسو ډیجیټل بټوه",ar:"محفظتك الرقمية",ur:"آپ کا ڈیجیٹل والٹ",tr:"Dijital Cüzdanınız",ru:"Ваш цифровой кошелёк",zh:"您的数字钱包"})[language]}</p>
     {adminStep>0?<section className="auth">
-      <h2>{adminStep===1?'مرحله اول مدیریت':'مرحله دوم مدیریت'}</h2>
+      <h2>{adminStep===1?vxUi("مرحله اول مدیریت",language):vxUi("مرحله دوم مدیریت",language)}</h2>
       <form onSubmit={auth}>
         {adminStep===1?<>
-          <label>رمز اول مدیر</label>
+          <label>{vxUi("رمز اول مدیر",language)}</label>
           <input type="password" name="admin-gate-pass-local" autoComplete="off" value={gatePassword} onChange={e=>setGatePassword(e.target.value)} required/>
-          <button className="submit" disabled={busy}>ادامه</button>
+          <button className="submit" disabled={busy}>{vxUi("ادامه",language)}</button>
         </>:<>
-          <label>ایمیل مدیر</label>
+          <label>{vxUi("ایمیل مدیر",language)}</label>
           <input type="email" value={adminEmail} onChange={e=>setAdminEmail(e.target.value)} required/>
-          <label>رمز اصلی مدیر</label>
+          <label>{vxUi("رمز اصلی مدیر",language)}</label>
           <input type="password" value={adminPassword} onChange={e=>setAdminPassword(e.target.value)} required/>
-          <button className="submit" disabled={busy}>ورود مدیر</button>
+          <button className="submit" disabled={busy}>{vxUi("ورود مدیر",language)}</button>
         </>}
       </form>
-      <button className="logout" onClick={()=>setAdminStep(0)}>بازگشت</button>
+      <button className="logout" onClick={()=>setAdminStep(0)}>{vxUi("بازگشت",language)}</button>
     </section>:<section className="auth">
       {forgotStep===0 ? <>
         <h2>{mode==='register'?at(2):at(3)}</h2>
@@ -1463,8 +1463,8 @@ function logout(){
             <label>{t("country")}</label>
             {!geoData&&<small>{
                 geoError?
-                'خطا در بارگذاری کشورها؛ صفحه را تازه‌سازی کنید.':
-                'در حال بارگذاری کشورها...'
+                vxText("خطا در بارگذاری کشورها؛ صفحه را تازه‌سازی کنید.",language):
+                vxText("در حال بارگذاری کشورها...",language)
               }</small>}
               <select value={registerCountry} disabled={!geoData} required
               onChange={e=>{
@@ -1564,7 +1564,7 @@ setMessage('');
 </button>
 </div>
 )}
-{mode==='login'&&<button type="button" className="vs-action" disabled={busy} onClick={biometricLogin}>{language==='fa'?'ورود بیومتریک':'Sign in with Passkey'}</button>}
+{mode==='login'&&<button type="button" className="vs-action" disabled={busy} onClick={biometricLogin}>{vxText("ورود بیومتریک",language)}</button>}
 {mode==='login'&&<button type="button" className="logout forgot-password" onClick={()=>{setForgotStep(1);setMessage('');}}>{t("forgotPasswordButton")}</button>}
       </> : forgotStep===1 ? <>
         <h2>{t("forgotPasswordTitle")}</h2>
@@ -1587,7 +1587,7 @@ setMessage('');
       </>}
 
     </section>}
-    <p>{message}</p>
+    <p>{vxText(message,language)}</p>
   </main>;
 
   return <main className={"app dashboard theme-"+userTheme} dir={pageDirection}
@@ -1626,7 +1626,7 @@ setMessage('');
             </svg>}
         </div>
         <strong>{siteSettings.siteName||"VELTRIX WALLET"}</strong>
-        <small>ASSET SECURITY, FINANCIAL FREEDOM</small>
+        <small>{vxText("ASSET SECURITY, FINANCIAL FREEDOM",language)}</small>
       </div>
 
       <div className="vp-profile">
@@ -1793,7 +1793,7 @@ setMessage('');
       </form>
       <h3>{t("myRequests")}</h3>
       {withdrawals.map(w=><div className="coin" key={w.id}>
-        <strong>{w.amount} USDT</strong><small>{w.network} • {w.status==='pending'?t('pending'):w.status==='approved'?t('approved'):w.status==='rejected'?t('rejected'):w.status}</small>
+        <strong>{w.amount} USDT</strong><small>{w.network} • {vxWithdrawalStatus(w.status,language)}</small>
       </div>)}
     </section>}
 
@@ -1949,7 +1949,7 @@ setMessage('');
                   </svg>}
                 <strong>{label}</strong>
                 <small>{file?("✓ "+t("selectedFile")):'JPG, PNG, WEBP'}</small>
-                <small>حداکثر 5 MB</small>
+                <small>{vxUi("حداکثر 5 MB",language)}</small>
                 <input type="file"
                   accept="image/jpeg,image/png,image/webp"
                   onChange={e=>{
@@ -1985,28 +1985,28 @@ setMessage('');
       <h1>{referral?.reward||2} USDT</h1>
       <p>{t("inviteReward")}</p>
       {referral?.loadError&&<div className="notice">
-        {language==='fa'?'اطلاعات دعوت کامل دریافت نشد.':'Referral information could not be loaded.'}
+        {vxText("اطلاعات دعوت کامل دریافت نشد.",language)}
         <button type="button" onClick={refreshUser}>
-          {language==='fa'?'تلاش مجدد':'Retry'}
+          {vxText("تلاش مجدد",language)}
         </button>
       </div>}
-      <div className="notice">{t("yourInviteCode")}: {referral?.referralCode||(language==='fa'?'کد دعوت در دسترس نیست':'Referral code unavailable')}</div>
+      <div className="notice">{t("yourInviteCode")}: {referral?.referralCode||(vxText("کد دعوت در دسترس نیست",language))}</div>
       <p>{t("invitedCount")}: {referral?.invited||0}</p>
       <button className="submit" disabled={!referral?.referralCode} onClick={async()=>{
         try{
           await navigator.clipboard.writeText(referral.referralCode);
-          setMessage(language==='fa'?'کد دعوت کپی شد.':'Referral code copied.');
+          setMessage(t('referralCodeCopied'));
         }catch{
-          setMessage(language==='fa'?'کپی انجام نشد.':'Copy failed.');
+          setMessage(t('clipboardFailed'));
         }
       }}>{t("copyInviteCode")}</button>
       <button className="submit" disabled={!referral?.referralCode} onClick={async()=>{
         try{
           const link='https://veltrixwallet.net/?ref='+encodeURIComponent(referral.referralCode);
           await navigator.clipboard.writeText(link);
-          setMessage(language==='fa'?'لینک اختصاصی دعوت کپی شد.':'Referral link copied.');
+          setMessage(t('referralLinkCopied'));
         }catch{
-          setMessage(language==='fa'?'کپی انجام نشد.':'Copy failed.');
+          setMessage(t('clipboardFailed'));
         }
       }}>{t("copyInviteLink")}</button>
       {referral?.referralCode&&<div className="notice" dir="ltr" style={{overflowWrap:'anywhere',fontSize:13}}>
@@ -2039,7 +2039,7 @@ setMessage('');
 
     {page==='معامله'&&<section className="panel">
       <h2>{t("marketTitle")}</h2>
-      {selectedMarketCoin&&<MarketChart coin={selectedMarketCoin}/>}
+      {selectedMarketCoin&&<MarketChart coin={selectedMarketCoin} language={language}/>}
       <div style={{display:'flex',gap:12,margin:'16px 0'}}>
         <button type="button" onClick={()=>setTradeSide('BUY')} style={{flex:1,padding:14,background:tradeSide==='BUY'?'#16a34a':'#334155',color:'#fff',border:0,borderRadius:8,fontWeight:'bold'}}>{t("buy")}</button>
         <button type="button" onClick={()=>setTradeSide('SELL')} style={{flex:1,padding:14,background:tradeSide==='SELL'?'#dc2626':'#334155',color:'#fff',border:0,borderRadius:8,fontWeight:'bold'}}>{t("sell")}</button>
@@ -2065,10 +2065,10 @@ setMessage('');
           />
           <p>{t("tradeFee")}: ۰٫۱٪</p>
           <button className="submit" type="submit" disabled={tradeBusy||!token||!selectedMarketCoin||!['BTC','ETH','SOL'].includes(String(selectedMarketCoin.symbol||'').toUpperCase())}>
-            {tradeBusy?'{t("processing")}':tradeSide==='BUY'?t('confirmBuy'):t('confirmSell')}
+            {tradeBusy?t("processing"):tradeSide==='BUY'?t('confirmBuy'):t('confirmSell')}
           </button>
         </form>
-        {tradeMessage&&<p role="status">{tradeMessage}</p>}
+        {tradeMessage&&<p role="status">{vxText(tradeMessage,language)}</p>}
       </section>
       <section className="panel" style={{margin:'14px 0',padding:14}}>
         <h3>{t("latestTrades")}</h3>
@@ -2082,7 +2082,7 @@ setMessage('');
 
       <input value={marketSearch} onChange={e=>setMarketSearch(e.target.value)} placeholder={t("searchCoin")} />
       {marketLoading&&<p>{t("loadingMarket")}</p>}
-      {marketError&&<p>{marketError}</p>}
+      {marketError&&<p>{vxText(marketError,language)}</p>}
       {!marketLoading&&!marketError&&marketCoins.filter(c=>(c.name||'').toLowerCase().includes(marketSearch.toLowerCase())||(c.symbol||'').toLowerCase().includes(marketSearch.toLowerCase())).map(c=><div className="coin market-coin-row" key={c.id} role="button" tabIndex={0} onClick={()=>setSelectedMarketCoin(c)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();setSelectedMarketCoin(c);}}}>
         <div>
           {c.image&&<img src={c.image} alt="" width="30" height="30" />}
@@ -2193,19 +2193,19 @@ setMessage('');
 <button type="button" className="vs-action" disabled={busy} onClick={()=>managePasskey(true)}>{t("removePasskeys")}</button></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>{t("appearanceGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content"><button type="button" className="vs-action" onClick={()=>toggleUserTheme("dark")}>{t("darkMode")}</button><button type="button" className="vs-action" onClick={()=>toggleUserTheme("light")}>{t("lightMode")}</button></div></details>
 <details className="vs-group"><summary><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg><span>{t("notificationsGroup")}</span><span className="vs-arrow">›</span></summary><div className="vs-content">
-<VxNotificationSwitch
+<VxNotificationSwitch language={language}
   token={token}
   kind="trade"
   label={t("tradeNotifications")}
 />
 
-<VxNotificationSwitch
+<VxNotificationSwitch language={language}
   token={token}
   kind="deposit"
   label={t("depositNotifications")}
 />
 
-<VxNotificationSwitch
+<VxNotificationSwitch language={language}
   token={token}
   kind="withdrawal"
   label={t("withdrawalNotifications")}
@@ -2289,7 +2289,7 @@ setMessage('');
 <button className="vs-logout" onClick={logout}>{t("logout")}</button></section>}
 
 
-    {message && page!=='واریز' && <p role="status">{message}</p>}
+    {message && page!=='واریز' && <p role="status">{vxText(message,language)}</p>}
     <footer className="vx-brand-footer" dir="ltr" style={{textAlign:"center",margin:"32px 0 0",padding:"24px 12px 8px"}}>
       <svg viewBox="0 0 80 75" width="48" height="45" aria-hidden="true">
         <path d="M13 12L26 23L40 6L54 23L67 12L61 31H19Z" fill="#D4AF37"/>
@@ -2314,8 +2314,9 @@ setMessage('');
 
 
 export default function App(){
+  const [language,setLanguage]=useState(()=>localStorage.getItem("veltrix_language")||"en");
   return <>
-    <WalletApp/>
-    <InstallApp/>
+    <WalletApp language={language} setLanguage={setLanguage}/>
+    <InstallApp language={language}/>
   </>;
 }

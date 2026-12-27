@@ -1,3 +1,4 @@
+import { vxText } from '../system-i18n.js';
 import React,{useState,useEffect} from 'react';
 
 const words = {
@@ -156,7 +157,7 @@ export default function SupportCenter({
      }}>{w[7]}</button>}
   </div>
 
-  {error&&<p role="alert">{error}</p>}
+  {error&&<p role="alert">{vxText(error,language)}</p>}
 
   {!selected&&!creating&&tickets.map(item=>
    <button type="button" key={item.id}

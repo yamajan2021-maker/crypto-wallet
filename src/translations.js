@@ -47,3 +47,19 @@ Object.assign(VELTRIX_TRANSLATIONS.ur, {"supportHours24": "معاونت کی د�
 Object.assign(VELTRIX_TRANSLATIONS.tr, {"supportHours24": "Destek talepleri: 7/24", "supportEmail": "E-posta desteği", "supportSecurity": "Şifrenizi, doğrulama kodlarınızı veya kurtarma ifadenizi paylaşmayın."});
 Object.assign(VELTRIX_TRANSLATIONS.ru, {"supportHours24": "Запросы поддержки: 24/7", "supportEmail": "Поддержка по почте", "supportSecurity": "Никогда не сообщайте пароль, коды подтверждения или фразу восстановления."});
 Object.assign(VELTRIX_TRANSLATIONS.zh, {"supportHours24": "全天候提交支持请求", "supportEmail": "电子邮件支持", "supportSecurity": "请勿分享密码、验证码或恢复助记词。"});
+
+Object.assign(VELTRIX_TRANSLATIONS.en, {"informationUpdated": "Information updated successfully.", "referralCodeCopied": "Referral code copied.", "referralLinkCopied": "Referral link copied.", "clipboardFailed": "Copy failed."});
+
+Object.assign(VELTRIX_TRANSLATIONS.fa, {"informationUpdated": "اطلاعات به‌روز شد.", "referralCodeCopied": "کد دعوت کپی شد.", "referralLinkCopied": "لینک اختصاصی دعوت کپی شد.", "clipboardFailed": "کپی انجام نشد."});
+
+Object.assign(VELTRIX_TRANSLATIONS.ps, {"informationUpdated": "معلومات تازه شول.", "referralCodeCopied": "د بلنې کوډ کاپي شو.", "referralLinkCopied": "د بلنې لینک کاپي شو.", "clipboardFailed": "کاپي ناکامه شوه."});
+
+Object.assign(VELTRIX_TRANSLATIONS.ar, {"informationUpdated": "تم تحديث المعلومات بنجاح.", "referralCodeCopied": "تم نسخ رمز الدعوة.", "referralLinkCopied": "تم نسخ رابط الدعوة.", "clipboardFailed": "فشل النسخ."});
+
+Object.assign(VELTRIX_TRANSLATIONS.ur, {"informationUpdated": "معلومات اپ ڈیٹ ہوگئیں۔", "referralCodeCopied": "دعوتی کوڈ کاپی ہوگیا۔", "referralLinkCopied": "دعوتی لنک کاپی ہوگیا۔", "clipboardFailed": "کاپی ناکام ہوگئی۔"});
+
+Object.assign(VELTRIX_TRANSLATIONS.tr, {"informationUpdated": "Bilgiler güncellendi.", "referralCodeCopied": "Davet kodu kopyalandı.", "referralLinkCopied": "Davet bağlantısı kopyalandı.", "clipboardFailed": "Kopyalama başarısız."});
+
+Object.assign(VELTRIX_TRANSLATIONS.ru, {"informationUpdated": "Информация обновлена.", "referralCodeCopied": "Код приглашения скопирован.", "referralLinkCopied": "Ссылка приглашения скопирована.", "clipboardFailed": "Не удалось скопировать."});
+
+Object.assign(VELTRIX_TRANSLATIONS.zh, {"informationUpdated": "信息已成功更新。", "referralCodeCopied": "邀请码已复制。", "referralLinkCopied": "邀请链接已复制。", "clipboardFailed": "复制失败。"});

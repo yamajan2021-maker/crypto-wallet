@@ -1,3 +1,4 @@
+import { vxText } from './system-i18n.js';
 import React,{useEffect,useRef,useState} from 'react';
 import {createChart,CandlestickSeries} from 'lightweight-charts';
 
@@ -15,7 +16,7 @@ const frames=[
   ['1Y','1 سال','1d',365]
 ];
 
-export default function MarketChart({coin}){
+export default function MarketChart({coin,language}){
   const host=useRef(null);
   const [frame,setFrame]=useState('1h');
   const [loading,setLoading]=useState(false);
@@ -143,8 +144,8 @@ export default function MarketChart({coin}){
         onClick={()=>setFrame(f[0])}
       >{f[0]}</button>)}
     </div>
-    {loading&&<p>در حال دریافت کندل‌های بازار...</p>}
-    {error&&<p className="market-chart-error">{error}</p>}
+    {loading&&<p>{vxText("در حال دریافت کندل‌های بازار...",language)}</p>}
+    {error&&<p className="market-chart-error">{vxText(error,language)}</p>}
     <div ref={host} className="market-chart-area"/>
   </section>;
 }
