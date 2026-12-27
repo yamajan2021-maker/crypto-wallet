@@ -1952,3 +1952,25 @@ body:not(:has(.theme-light)){
 .vx-brand-footer:last-child {
   margin-bottom: 0 !important;
 }
+
+
+/* VELTRIX USER SCROLL RESTORE */
+html:has(.dashboard:not(.admin-dashboard)),
+body:has(.dashboard:not(.admin-dashboard)) {
+  height: auto !important;
+  max-height: none !important;
+  overflow-y: auto !important;
+  touch-action: auto !important;
+}
+
+body:has(.dashboard:not(.admin-dashboard)) #root,
+.app.dashboard:not(.admin-dashboard) {
+  height: auto !important;
+  max-height: none !important;
+  overflow: visible !important;
+  touch-action: auto !important;
+}
+
+.dashboard:not(.admin-dashboard) {
+  overscroll-behavior-y: auto !important;
+}
