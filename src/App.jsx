@@ -1,3 +1,109 @@
+const VX_DEPOSIT_I18N = {
+  "fa": {
+    "title": "دریافت USDT",
+    "network": "شبکه دریافت: TRC20 (TRON). فقط USDT روی همین شبکه.",
+    "loading": "در حال دریافت آدرس...",
+    "getAddress": "دریافت آدرس USDT",
+    "ready": "آدرس دریافت آماده شد.",
+    "address": "آدرس دریافت USDT (TRC20):",
+    "copy": "کپی آدرس",
+    "copied": "آدرس کپی شد.",
+    "copyFailed": "لطفاً آدرس را دستی کپی کنید.",
+    "unavailable": "دریافت آدرس فعلاً امکان‌پذیر نیست.",
+    "paused": "ارسال وجه مجاز نیست."
+  },
+  "en": {
+    "title": "Receive USDT",
+    "network": "Network: TRC20 (TRON). USDT on this network only.",
+    "loading": "Getting address...",
+    "getAddress": "Get USDT Address",
+    "ready": "Your deposit address is ready.",
+    "address": "USDT Deposit Address (TRC20):",
+    "copy": "Copy Address",
+    "copied": "Address copied.",
+    "copyFailed": "Please copy the address manually.",
+    "unavailable": "Deposit address is currently unavailable.",
+    "paused": "Do not send funds at this time."
+  },
+  "ps": {
+    "title": "USDT ترلاسه کول",
+    "network": "شبکه: TRC20 (TRON). یوازې په همدې شبکه USDT.",
+    "loading": "پته ترلاسه کېږي...",
+    "getAddress": "د USDT پته ترلاسه کړئ",
+    "ready": "د ترلاسه کولو پته چمتو ده.",
+    "address": "د USDT ترلاسه کولو پته (TRC20):",
+    "copy": "پته کاپي کړئ",
+    "copied": "پته کاپي شوه.",
+    "copyFailed": "مهرباني وکړئ پته په لاسي ډول کاپي کړئ.",
+    "unavailable": "اوس مهال د پتې ترلاسه کول امکان نه لري.",
+    "paused": "اوس مهال پیسې مه لېږئ."
+  },
+  "ar": {
+    "title": "استلام USDT",
+    "network": "الشبكة: TRC20 (TRON). عملة USDT على هذه الشبكة فقط.",
+    "loading": "جارٍ الحصول على العنوان...",
+    "getAddress": "الحصول على عنوان USDT",
+    "ready": "عنوان الإيداع جاهز.",
+    "address": "عنوان إيداع USDT (TRC20):",
+    "copy": "نسخ العنوان",
+    "copied": "تم نسخ العنوان.",
+    "copyFailed": "يرجى نسخ العنوان يدويًا.",
+    "unavailable": "عنوان الإيداع غير متاح حاليًا.",
+    "paused": "لا ترسل الأموال في الوقت الحالي."
+  },
+  "ur": {
+    "title": "USDT وصول کریں",
+    "network": "نیٹ ورک: TRC20 (TRON)۔ صرف اسی نیٹ ورک پر USDT۔",
+    "loading": "ایڈریس حاصل کیا جا رہا ہے...",
+    "getAddress": "USDT ایڈریس حاصل کریں",
+    "ready": "وصولی کا ایڈریس تیار ہے۔",
+    "address": "USDT وصولی کا ایڈریس (TRC20):",
+    "copy": "ایڈریس کاپی کریں",
+    "copied": "ایڈریس کاپی ہوگیا۔",
+    "copyFailed": "براہ کرم ایڈریس دستی طور پر کاپی کریں۔",
+    "unavailable": "ایڈریس فی الحال دستیاب نہیں ہے۔",
+    "paused": "فی الحال رقم نہ بھیجیں۔"
+  },
+  "tr": {
+    "title": "USDT Al",
+    "network": "Ağ: TRC20 (TRON). Yalnızca bu ağdaki USDT.",
+    "loading": "Adres alınıyor...",
+    "getAddress": "USDT Adresi Al",
+    "ready": "Yatırma adresiniz hazır.",
+    "address": "USDT Yatırma Adresi (TRC20):",
+    "copy": "Adresi Kopyala",
+    "copied": "Adres kopyalandı.",
+    "copyFailed": "Lütfen adresi manuel olarak kopyalayın.",
+    "unavailable": "Yatırma adresi şu anda kullanılamıyor.",
+    "paused": "Şu anda para göndermeyin."
+  },
+  "ru": {
+    "title": "Получить USDT",
+    "network": "Сеть: TRC20 (TRON). Только USDT в этой сети.",
+    "loading": "Получение адреса...",
+    "getAddress": "Получить адрес USDT",
+    "ready": "Адрес пополнения готов.",
+    "address": "Адрес пополнения USDT (TRC20):",
+    "copy": "Копировать адрес",
+    "copied": "Адрес скопирован.",
+    "copyFailed": "Скопируйте адрес вручную.",
+    "unavailable": "Адрес пополнения пока недоступен.",
+    "paused": "Пока не отправляйте средства."
+  },
+  "zh": {
+    "title": "接收 USDT",
+    "network": "网络：TRC20 (TRON)。仅限此网络的 USDT。",
+    "loading": "正在获取地址...",
+    "getAddress": "获取 USDT 地址",
+    "ready": "充值地址已准备就绪。",
+    "address": "USDT 充值地址 (TRC20)：",
+    "copy": "复制地址",
+    "copied": "地址已复制。",
+    "copyFailed": "请手动复制地址。",
+    "unavailable": "充值地址暂时不可用。",
+    "paused": "目前请勿转入资金。"
+  }
+};
 import { QRCodeSVG } from "qrcode.react";
 import InstallApp from './components/InstallApp';
 
@@ -607,21 +713,23 @@ function WalletApp(){
 
   const [receiveAddress,setReceiveAddress]=useState('');
   const [receiveBusy,setReceiveBusy]=useState(false);
+  const [receiveStatus,setReceiveStatus]=useState('');
+  const depositText=VX_DEPOSIT_I18N[language]||VX_DEPOSIT_I18N.en;
 
   async function loadReceiveAddress(){
     if(!token)return;
-    setReceiveBusy(true);
+    setReceiveBusy(true);setReceiveStatus('');
     setReceiveAddress('');
     try{
       const d=await request('/wallet/receive-address',token);
       if(d.available && d.address){
         setReceiveAddress(d.address);
-        setMessage('آدرس دریافت آماده شد.');
+        setReceiveStatus('ready');
       }else{
-        setMessage(d.message||'دریافت هنوز فعال نیست.');
+        setReceiveStatus('unavailable');
       }
     }catch(e){
-      setMessage(e.message);
+      setReceiveStatus('unavailable');
     }finally{
       setReceiveBusy(false);
     }
@@ -631,9 +739,9 @@ function WalletApp(){
     if(!receiveAddress)return;
     try{
       await navigator.clipboard.writeText(receiveAddress);
-      setMessage('آدرس کپی شد.');
+      setReceiveStatus('copied');
     }catch(e){
-      setMessage('کپی خودکار انجام نشد؛ آدرس را دستی کپی کنید.');
+      setReceiveStatus('copyFailed');
     }
   }
 
@@ -1620,12 +1728,12 @@ setMessage('');
         </button>
       </div>
       <h1 className="vx-transfer-title">{({fa:"واریز",en:"Deposit",ps:"زیرمه",ar:"إيداع",ur:"جمع",tr:"Yatır",ru:"Пополнить",zh:"充值"})[language]||"Deposit"}</h1>
-      <h2>دریافت USDT</h2>
-      <p className="notice">شبکه دریافت: TRC20 (TRON). فقط USDT روی همین شبکه ارسال شود.</p>
+      <h2>{depositText.title}</h2>
+      <p className="notice">{depositText.network}</p>
       <button className="submit" type="button" onClick={loadReceiveAddress} disabled={receiveBusy}>
-        {receiveBusy ? 'در حال دریافت آدرس...' : 'دریافت آدرس USDT'}
+        {receiveBusy ? depositText.loading : depositText.getAddress}
       </button>
-      {message && <p className="notice" role="status">{message}</p>}
+      {receiveStatus && <p className="notice" role="status">{depositText[receiveStatus]}</p>}
       {receiveAddress && <div className="notice">
         <div className="vx-qr-card">
           <QRCodeSVG
@@ -1643,11 +1751,11 @@ setMessage('');
             }}
           />
         </div>
-        <p>آدرس دریافت USDT (TRC20):</p>
-        <p style={{wordBreak:'break-all'}}>{receiveAddress}</p>
-        <button type="button" onClick={copyReceiveAddress}>کپی آدرس</button>
+        <p>{depositText.address}</p>
+        <p dir="ltr" style={{wordBreak:'break-all'}}>{receiveAddress}</p>
+        <button type="button" onClick={copyReceiveAddress}>{depositText.copy}</button>
       </div>}
-      <p className="notice">ارسال وجه مجاز نیست.</p>
+      <p className="notice">{depositText.paused}</p>
       <h2>{t("myDeposits")}</h2>
       {deposits.length===0?<p>{t("noDeposits")}</p>:deposits.map(d=><div className="coin" key={d.id}>
         <div>
