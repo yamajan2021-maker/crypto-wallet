@@ -1943,13 +1943,6 @@ body:not(:has(.theme-light)){
 
 
 /* VELTRIX FOOTER SCROLL FIX */
-html, body {
-  overscroll-behavior-y: none;
-}
-
-.dashboard:not(.admin-dashboard) {
-  overscroll-behavior-y: none;
-}
 
 .vx-brand-footer {
   flex-shrink: 0;
