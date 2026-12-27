@@ -124,17 +124,30 @@ export async function creditConfirmedTransfer(DB,t,receipt,lockOwner){
 
   await DB.batch([
    DB.prepare(`
-    INSERT INTO blockchain_scan_locks
-     (network,owner,expires_at)
-    SELECT 'TRC20','INVALID',0
-    WHERE NOT EXISTS(
-     SELECT 1 FROM blockchain_scan_locks
-     WHERE network='TRC20'
+
+SELECT CASE WHEN
+  EXISTS(
+    SELECT 1 FROM blockchain_scan_locks
+    WHERE network='TRC20'
       AND owner=?
       AND expires_at>
-       CAST(strftime('%s','now') AS INTEGER)*1000
-    )
-   `).bind(lockOwner),
+        CAST(strftime('%s','now') AS INTEGER)*1000
+  )
+  AND EXISTS(
+    SELECT 1 FROM users
+    WHERE id=?
+      AND typeof(balance_units)='integer'
+      AND balance_units>=0
+      AND balance_units<=?
+  )
+THEN 1
+ELSE abs(-9223372036854775808)
+END AS financial_guard
+`).bind(
+  lockOwner,
+  uid,
+  Number.MAX_SAFE_INTEGER-Number(BigInt(raw))
+),
 
    DB.prepare(`
     INSERT INTO blockchain_deposits (

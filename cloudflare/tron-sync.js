@@ -188,8 +188,7 @@ if(dryRun){
 
 
     }catch(error){
-      if(!dryRun ||
-         error.message!=='SCANNER_DB_BUDGET_EXHAUSTED' ||
+      if(error.message!=='SCANNER_DB_BUDGET_EXHAUSTED' ||
          stats.blocks===0){
         throw error;
       }

@@ -1119,7 +1119,28 @@ if (method === 'POST' && path === '/api/login') {
 
     const xpub = String(env.VELTRIX_TRON_XPUB || '').trim();
 
-    if (env.VELTRIX_DEPOSITS_ENABLED !== 'true' || !xpub) {
+    const financialReady =
+      env.VELTRIX_SCANNER_DRY_RUN === 'false' &&
+      env.VELTRIX_CHAIN_CREDIT_ENABLED === 'true';
+
+    const publicEnabled =
+      env.VELTRIX_DEPOSITS_ENABLED === 'true' &&
+      env.VELTRIX_PUBLIC_DEPOSITS_READY === 'true';
+
+    const pilotId = String(
+      env.VELTRIX_PILOT_USER_ID || ''
+    ).trim();
+
+    const pilotEnabled =
+      pilotId !== '' &&
+      String(auth.user.id) === pilotId;
+
+    if (
+      env.VELTRIX_DEPOSITS_PAUSED === 'true' ||
+      !financialReady ||
+      !xpub ||
+      (!publicEnabled && !pilotEnabled)
+    ) {
       return json({
         available: false,
         message: 'دریافت USDT TRC20 هنوز فعال نشده است.'
@@ -2258,7 +2279,7 @@ export default {
         JSON.stringify(result)
       );
 
-      if((dry ? result.blocks>0 && result.more : result.blocks===6) && b.hops < (dry ? 8 : 4)){
+      if((result.blocks>0 && result.more) && b.hops < (dry ? 8 : 4)){
         await env.TRON_SCAN_QUEUE.send({
           ...b,
           hops:b.hops+1
@@ -2297,7 +2318,7 @@ export default {
       JSON.stringify(result)
     );
 
-    if(dry ? result.blocks>0 && result.more : result.blocks===6){
+    if(result.blocks>0 && result.more){
       await env.TRON_SCAN_QUEUE.send({
         type:'tron-catchup',
         mode:dry?'dry':'financial',

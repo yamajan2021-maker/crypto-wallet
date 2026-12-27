@@ -41,10 +41,13 @@
     ]
   },
   "vars": {
-    "VELTRIX_CHAIN_CREDIT_ENABLED": "false",
+    "VELTRIX_CHAIN_CREDIT_ENABLED": "true",
     "VELTRIX_DEPOSITS_ENABLED": "false",
+    "VELTRIX_PUBLIC_DEPOSITS_READY": "false",
+    "VELTRIX_DEPOSITS_PAUSED": "true",
+    "VELTRIX_PILOT_USER_ID": "",
     "VELTRIX_MAINTENANCE_MODE": "false",
-    "VELTRIX_SCANNER_DRY_RUN": "true"
+    "VELTRIX_SCANNER_DRY_RUN": "false"
   },
   "keep_vars": true,
   "queues": {
