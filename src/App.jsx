@@ -1762,7 +1762,7 @@ setMessage('');
           <strong>{d.amount} USDT</strong>
           <small>{d.method} • {d.network}</small>
           <small>{t("tracking")}: {d.reference}</small>
-          <small>{t('status')}: {d.status==='pending'?t('pending'):d.status==='approved'?t('approved'):t('rejected')}</small>
+          <small>{t('status')}: {d.status==='completed'?t('completed'):d.status==='pending'?t('pending'):d.status==='approved'?t('approved'):t('rejected')}</small>
         </div>
       </div>)}
 

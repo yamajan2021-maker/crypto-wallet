@@ -1,6 +1,7 @@
 import {runStabilityCheck} from './veltrix-stability.js';
 import {syncTronDeposits} from './tron-sync.js';
 import {toUnits} from './money.js';
+import {reserveApprovedWithdrawal} from './payout-outbox.js';
 // VELTRIX_REGISTRATION_UNITS
 import { deriveTronAddress } from '../server/hd-wallet/index.js';
 import { sendVeltrixEmail, safeNotice } from './email-template.js';
@@ -287,6 +288,22 @@ async function getUserItems(DB, table, userId) {
   return (result.results || []).map(x => parseJSON(x.data_json, {}));
 }
 
+// VELTRIX_PILOT_RELEASE_R1: credited on-chain history, never a second credit.
+async function getUserDeposits(DB,userId) {
+  const manual=await getUserItems(DB,'deposits',userId);
+  const chain=await DB.prepare(`
+    SELECT id,amount_raw,tx_hash,credited_at
+    FROM blockchain_deposits WHERE user_id=? AND status='credited'
+    ORDER BY detected_at DESC LIMIT 100
+  `).bind(userId).all();
+  const credited=(chain.results||[]).map(d=>({
+    id:d.id, amount:Number(BigInt(d.amount_raw))/1000000,
+    network:'TRC20',method:'USDT',reference:d.tx_hash,
+    txid:d.tx_hash,status:'completed',createdAt:new Date(d.credited_at).toISOString()
+  }));
+  return [...manual,...credited].sort((a,b)=>String(b.createdAt||'').localeCompare(String(a.createdAt||'')));
+}
+
 async function insertItem(DB, table, item, userId) {
   await DB.prepare(
     `INSERT INTO ${table} (id, user_id, data_json) VALUES (?, ?, ?)`
@@ -486,7 +503,14 @@ async function handleApi(req, env, ctx) {
   }
 
   if (method === 'GET' && path === '/api/health') {
-    return json({ ok: true, service: 'crypto-wallet-api', time: now() });
+    return json({
+      ok:true,service:'crypto-wallet-api',time:now(),
+      release:'trc20-pilot-r1',
+      workerVersion:env.VELTRIX_VERSION_METADATA?.id||null,
+      publicDeposits:env.VELTRIX_DEPOSITS_ENABLED==='true'&&env.VELTRIX_PUBLIC_DEPOSITS_READY==='true',
+      manualDeposits:env.VELTRIX_MANUAL_DEPOSITS_ENABLED==='true',
+      financialScanner:env.VELTRIX_SCANNER_DRY_RUN==='false'&&env.VELTRIX_CHAIN_CREDIT_ENABLED==='true'
+    });
   }
 
   if (method === 'POST' && path === '/api/register') {
@@ -1246,8 +1270,13 @@ if (method === 'POST' && path === '/api/login') {
     return json({
       balance: Number(auth.user.balance || 0),
       currency: 'USDT',
-      deposits: await getUserItems(DB, 'deposits', auth.user.id),
-      notice: 'این نسخه هنوز به بلاکچین وصل نیست.'
+      deposits: await getUserDeposits(DB,auth.user.id),
+      notice: env.VELTRIX_DEPOSITS_ENABLED==='true'&&
+        env.VELTRIX_PUBLIC_DEPOSITS_READY==='true'&&
+        env.VELTRIX_DEPOSITS_PAUSED!=='true'&&
+        env.VELTRIX_SCANNER_DRY_RUN==='false'&&
+        env.VELTRIX_CHAIN_CREDIT_ENABLED==='true'
+        ? '' : 'دریافت USDT TRC20 هنوز فعال نشده است.'
     });
   }
 
@@ -1412,6 +1441,10 @@ if (method === 'GET' && path === '/api/history') {
   if (method === 'POST' && path === '/api/deposits') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
+    // Manual requests cannot be used as a second on-chain credit route.
+    if(env.VELTRIX_MANUAL_DEPOSITS_ENABLED!=='true'){
+      return json({message:'دریافت USDT TRC20 هنوز فعال نشده است.'},503);
+    }
 
     const body = await readBody(req);
     if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
@@ -1449,7 +1482,7 @@ await sendFinancialNotice(env,auth.user.id,'deposit',deposit.amount,'ثبت شد
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
     return json({
-      deposits: await getUserItems(DB, 'deposits', auth.user.id)
+      deposits: await getUserDeposits(DB,auth.user.id)
     });
   }
 
@@ -1978,6 +2011,9 @@ await sendFinancialNotice(env,deposit.userId,'deposit',deposit.amount,'رد شد
 return json({ message: 'درخواست واریز رد شد.' });
       }
 
+      if(env.VELTRIX_MANUAL_DEPOSITS_ENABLED!=='true'){
+        return json({message:'دریافت USDT TRC20 هنوز فعال نشده است.'},409);
+      }
       const amount = Number(deposit.amount);
       if (!Number.isFinite(amount) || amount <= 0 || amount > 1000000000) {
         return json({ message: 'مبلغ درخواست نامعتبر است.' }, 400);
@@ -2061,7 +2097,25 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
       const user = await findUser(DB, withdrawal.userId);
       if (!user) return json({ message: 'کاربر پیدا نشد.' }, 404);
 
-      withdrawal.status = action === 'approve' ? 'approved' : 'rejected';
+      // VELTRIX_D1_PAYOUT_RESERVATION
+      if(action==='approve'){
+        try {
+          const persisted=await DB.prepare(
+            'SELECT id,user_id,data_json FROM withdrawals WHERE id=?'
+          ).bind(withdrawal.id).first();
+          await reserveApprovedWithdrawal(DB,persisted,isValidTronAddress);
+        } catch(error) {
+          console.error('VELTRIX_PAYOUT_RESERVATION_FAILED');
+          return json({message:'درخواست برداشت نیازمند بررسی مالی است.'},409);
+        }
+        await sendFinancialNotice(env,user.id,'withdrawal',withdrawal.amount,
+          'تأیید مدیر؛ انتقال واقعی هنوز انجام نشده');
+        return json({
+          message:'درخواست تأیید شد؛ انتقال واقعی باید جداگانه انجام شود.'
+        });
+      }
+
+      withdrawal.status = 'rejected';
       withdrawal.reviewedAt = now();
 
       const statements = [];
@@ -2118,6 +2172,8 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
              SELECT 1 FROM withdrawals
              WHERE id=? AND user_id=?
              AND json_extract(data_json,'$.status')='pending'
+             AND NOT EXISTS(SELECT 1 FROM blockchain_payout_jobs
+               WHERE withdrawal_id=withdrawals.id)
            )`
         ).bind(
           entry.id,eventId,user.id,
@@ -2138,6 +2194,8 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
              SELECT 1 FROM withdrawals
              WHERE id=? AND user_id=?
              AND json_extract(data_json,'$.status')='pending'
+             AND NOT EXISTS(SELECT 1 FROM blockchain_payout_jobs
+               WHERE withdrawal_id=withdrawals.id)
            )`
         ).bind(
           amountUnits,amountUnits,user.id,
@@ -2150,7 +2208,9 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
       DB.prepare(
         `UPDATE withdrawals SET data_json=?
          WHERE id=?
-         AND json_extract(data_json,'$.status')='pending'`
+         AND json_extract(data_json,'$.status')='pending'
+             AND NOT EXISTS(SELECT 1 FROM blockchain_payout_jobs
+               WHERE withdrawal_id=withdrawals.id)`
       ).bind(JSON.stringify(withdrawal),withdrawal.id)
     );
 

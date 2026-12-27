@@ -110,6 +110,7 @@ export async function creditConfirmedTransfer(DB,t,receipt,lockOwner){
   userId:uid,
   type:'blockchain_deposit',
   amount,
+  amountUnits:Number(BigInt(raw)),
   amountRaw:raw,
   currency:'USDT',
   network:'TRC20',

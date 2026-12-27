@@ -62,6 +62,9 @@ db.exec(readFileSync(
  'migrations/veltrix-units-guard.sql','utf8'
 ));
 
+db.exec(readFileSync('migrations/veltrix-payout-outbox.sql','utf8'));
+db.exec(readFileSync('migrations/veltrix-blockchain-d1.sql','utf8'));
+
 db.exec(`
 INSERT INTO users
 (id,name,email,password_hash,kyc_status,balance,balance_units)
@@ -135,6 +138,7 @@ const env={
  VELTRIX_MAINTENANCE_MODE:'false',
  VELTRIX_CHAIN_CREDIT_ENABLED:'false',
  VELTRIX_DEPOSITS_ENABLED:'false',
+ VELTRIX_MANUAL_DEPOSITS_ENABLED:'true', // isolated legacy-flow test only
  AUTH_LIMITER:{
   limit:async()=>({success:true})
  }
@@ -171,6 +175,11 @@ function check(name,condition) {
  passed++;
  console.log('PASS:',name);
 }
+
+env.VELTRIX_MANUAL_DEPOSITS_ENABLED='false';
+const manualBlocked=await post('/api/deposits',{amount:'100',method:'Test',network:'TRC20',reference:'TEST-BLOCK'});
+check('Production manual deposits fail closed',manualBlocked.status===503);
+env.VELTRIX_MANUAL_DEPOSITS_ENABLED='true';
 
 const d=await post('/api/deposits',{
  amount:'100.123456',
@@ -250,6 +259,32 @@ check('Ledger reconciliation',ledger.total===balance());
 check('Database integrity',
  db.prepare('PRAGMA integrity_check').get().integrity_check==='ok');
 
+const ready=await post('/api/withdrawals',{
+ ...request,amount:'1.123456',requestId:'test-payout-0003'
+});
+check('Payout withdrawal created',ready.status===201);
+const readyId=ready.data.withdrawal.id;
+const held=balance();
+const accepted=await post('/api/admin/withdrawals/'+readyId+'/review',{action:'approve'},admin);
+check('D1 payout approval',accepted.status===200);
+const job=db.prepare('SELECT * FROM blockchain_payout_jobs WHERE withdrawal_id=?').get(readyId);
+check('Reserved exact amount and recipient',job.status==='reserved'&&job.amount_units===1123456&&job.recipient===request.address&&job.txid===null);
+check('Approval does not debit twice',balance()===held);
+await post('/api/admin/withdrawals/'+readyId+'/review',{action:'approve'},admin);
+await post('/api/admin/withdrawals/'+readyId+'/review',{action:'reject'},admin);
+check('Approved payout cannot be duplicated or refunded',balance()===held&&db.prepare('SELECT COUNT(*) n FROM blockchain_payout_jobs').get().n===1);
+const pendingManual=await post('/api/deposits',{amount:'2',method:'Test',network:'TRC20',reference:'BLOCK-APPROVAL'});
+check('Manual test request created',pendingManual.status===201);
+env.VELTRIX_MANUAL_DEPOSITS_ENABLED='false';
+const blockedApproval=await post('/api/admin/deposits/'+pendingManual.data.deposit.id+'/review',{action:'approve'},admin);
+check('Manual approval blocked in pilot mode',blockedApproval.status===409&&balance()===held);
+const syntheticTx='a'.repeat(64);
+db.prepare("INSERT INTO blockchain_deposits (id,user_id,asset,network,tx_hash,event_index,token_contract,from_address,to_address,amount_raw,decimals,block_number,block_hash,status,detected_at,confirmed_at,credited_at) VALUES (?,?,'USDT','TRC20',?,0,?,?,?,'1234567',6,1,?,'credited',?,?,?)")
+ .run('synthetic-history','test-user',syntheticTx,'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',request.address,request.address,'b'.repeat(64),Date.now(),Date.now(),Date.now());
+const historyResponse=await worker.fetch(new Request('https://test.invalid/api/deposits',{headers:{Authorization:'Bearer '+user}}),env,{waitUntil:()=>{}});
+const history=await historyResponse.json();
+check('Confirmed blockchain deposit appears in user history',historyResponse.status===200&&history.deposits.some(x=>x.id==='synthetic-history'&&x.amount===1.234567&&x.status==='completed'&&x.txid===syntheticTx));
+check('History is read only',balance()===held);
 db.close();
 
 console.log('========================');

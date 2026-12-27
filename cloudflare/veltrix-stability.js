@@ -5,31 +5,6 @@ export async function runStabilityCheck(controller,env){
  const DB=env.DB;
  const time=Math.floor(Number(controller.scheduledTime)/300000)*300000;
 
- const completed=await DB.prepare(`
-  WITH recent AS (
-   SELECT * FROM veltrix_stability_samples
-   ORDER BY scheduled_at DESC LIMIT 289
-  )
-  SELECT
-   COUNT(*) AS samples,
-   COALESCE(SUM(result='PASS'),0) AS passed,
-   MIN(scheduled_at) AS started,
-   MAX(scheduled_at) AS latest,
-   COUNT(DISTINCT version_id) AS versions,
-   MAX(version_id) AS version_id
-  FROM recent
- `).first();
-
- if(
-  completed.samples===289 &&
-  completed.passed===289 &&
-  completed.versions===1 &&
-  completed.latest-completed.started===86400000 &&
-  completed.version_id===env.VELTRIX_VERSION_METADATA?.id
- ){
-  return;
- }
-
  const previous=await DB.prepare(`
   SELECT scanner_height,version_id,scheduled_at
   FROM veltrix_stability_samples
@@ -49,10 +24,14 @@ export async function runStabilityCheck(controller,env){
 
  try{
 
+  // This is scanner/site monitoring, not financial authorization.
+  const dry=env.VELTRIX_SCANNER_DRY_RUN==='true'&&env.VELTRIX_CHAIN_CREDIT_ENABLED==='false';
+  const financial=env.VELTRIX_SCANNER_DRY_RUN==='false'&&env.VELTRIX_CHAIN_CREDIT_ENABLED==='true';
   if(
-   env.VELTRIX_SCANNER_DRY_RUN!=='true' ||
-   env.VELTRIX_CHAIN_CREDIT_ENABLED!=='false' ||
+   (!dry&&!financial) ||
    env.VELTRIX_DEPOSITS_ENABLED!=='false' ||
+   env.VELTRIX_PUBLIC_DEPOSITS_READY!=='false' ||
+   env.VELTRIX_MANUAL_DEPOSITS_ENABLED==='true' ||
    env.VELTRIX_MAINTENANCE_MODE!=='false'
   ){
    throw Error('UNSAFE_CONFIGURATION');
@@ -62,11 +41,9 @@ export async function runStabilityCheck(controller,env){
    throw Error('VERSION_UNAVAILABLE');
   }
 
-  if(previous && previous.version_id!==version){
-   throw Error('DEPLOYMENT_CHANGED');
-  }
-
-  if(previous && time-previous.scheduled_at!==300000){
+  // Deployment starts a new observation window; compare progress within same version.
+  const sameVersion=previous?.version_id===version;
+  if(sameVersion && time-previous.scheduled_at!==300000){
    throw Error('MONITOR_SAMPLE_GAP');
   }
 
@@ -95,13 +72,13 @@ export async function runStabilityCheck(controller,env){
   }
 
   if(
-   previous?.scanner_height!=null &&
+   sameVersion && previous?.scanner_height!=null &&
    scanner<=previous.scanner_height
   ){
    throw Error('SCANNER_STOPPED');
   }
 
-  if(state.deposits!==0||state.payouts!==0){
+  if(dry&&(state.deposits!==0||state.payouts!==0)){
    throw Error('UNEXPECTED_FINANCIAL_ACTIVITY');
   }
 
