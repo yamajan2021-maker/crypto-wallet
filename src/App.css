@@ -1974,3 +1974,27 @@ body:has(.dashboard:not(.admin-dashboard)) #root,
 .dashboard:not(.admin-dashboard) {
   overscroll-behavior-y: auto !important;
 }
+
+
+/* VELTRIX QR CARD */
+.vx-qr-card {
+  display:flex;
+  justify-content:center;
+  align-items:center;
+  width:100%;
+  max-width:340px;
+  margin:24px auto;
+  padding:30px 16px;
+  border-radius:24px;
+  background:
+    linear-gradient(#ffffffc9,#ffffffc9),
+    url('/veltrix-transparent-logo.svg')
+    center/cover no-repeat;
+  border:2px solid #d4af37;
+}
+.vx-qr-card svg {
+  display:block;
+  max-width:100%;
+  height:auto;
+  border-radius:10px;
+}

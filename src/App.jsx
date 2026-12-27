@@ -1,3 +1,4 @@
+import { QRCodeSVG } from "qrcode.react";
 import InstallApp from './components/InstallApp';
 
 import { Capacitor, registerPlugin } from '@capacitor/core';
@@ -1626,11 +1627,27 @@ setMessage('');
       </button>
       {message && <p className="notice" role="status">{message}</p>}
       {receiveAddress && <div className="notice">
+        <div className="vx-qr-card">
+          <QRCodeSVG
+            value={receiveAddress}
+            size={240}
+            level="H"
+            marginSize={4}
+            bgColor="#ffffff"
+            fgColor="#071c30"
+            imageSettings={{
+              src:"/usdt-qr-logo.svg",
+              height:40,
+              width:40,
+              excavate:true
+            }}
+          />
+        </div>
         <p>آدرس دریافت USDT (TRC20):</p>
         <p style={{wordBreak:'break-all'}}>{receiveAddress}</p>
         <button type="button" onClick={copyReceiveAddress}>کپی آدرس</button>
       </div>}
-      <p className="notice">واریز فعلاً غیرفعال است. لطفاً وجهی ارسال نکنید.</p>
+      <p className="notice">ارسال وجه مجاز نیست.</p>
       <h2>{t("myDeposits")}</h2>
       {deposits.length===0?<p>{t("noDeposits")}</p>:deposits.map(d=><div className="coin" key={d.id}>
         <div>
