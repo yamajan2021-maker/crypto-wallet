@@ -8,7 +8,7 @@ import { writeFile, access, chmod } from 'node:fs/promises';
 import path from 'node:path';
 
 const scrypt = promisify(scryptCallback);
-const EXPECTED = 'TPn31DGE5mzM3bGt8JKTJBsciXGnU6ZrSz';
+const EXPECTED = 'TAqne5TQexcujdfG1dVtwbG1GH4AjCDhhM';
 const OUTPUT = path.resolve('secure-wallet/payout-keystore.json');
 
 function hidden(question) {

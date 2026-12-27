@@ -39,7 +39,7 @@ try {
 
   const tron = new TronWeb({ fullHost: 'https://api.trongrid.io' });
   const address = tron.address.fromPrivateKey(privateKey);
-  if (address !== file.address || address !== 'TPn31DGE5mzM3bGt8JKTJBsciXGnU6ZrSz') {
+  if (address !== file.address || address !== 'TAqne5TQexcujdfG1dVtwbG1GH4AjCDhhM') {
     throw new Error('آدرس کلید مطابقت ندارد');
   }
   console.log('موفق: فایل رمزگذاری‌شده باز شد.');
