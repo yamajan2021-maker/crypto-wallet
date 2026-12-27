@@ -2241,6 +2241,18 @@ export default {
 
       const result=await syncTronDeposits(env,dry ? 10 : 6);
 
+      // VELTRIX_BOUNDED_BUSY_RECOVERY
+      if(dry && result.skipped && result.reason==='SCANNER_BUSY'){
+        if(b.hops<8 && Date.now()-b.createdAt<295000){
+          await env.TRON_SCAN_QUEUE.send({
+            ...b,
+            hops:b.hops+1
+          },{delaySeconds:5});
+        }
+        message.ack();
+        continue;
+      }
+
       console.log(
         'VELTRIX queue scanner',
         JSON.stringify(result)
