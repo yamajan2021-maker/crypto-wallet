@@ -23,8 +23,8 @@ export async function tronRequest(env, method, body = {}) {
  }
 
  const dry=env.VELTRIX_SCANNER_DRY_RUN==='true';
-    const attempts=dry?2:4;
-    const timeout=dry?8000:30000;
+    const attempts=2;
+    const timeout=dry?8000:10000;
     for (let attempt=0; attempt<attempts; attempt++) {
 
   let response;
