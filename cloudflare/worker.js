@@ -1,6 +1,7 @@
 import {beginMission,finishMission,readMissionRun,safeMissionLink,missionDuration} from './mission-state.js';
 import {runStabilityCheck} from './veltrix-stability.js';
 import {syncTronDeposits} from './tron-sync.js';
+import {handleTronCatchup} from './tron-catchup.js';
 import {toUnits} from './money.js';
 import {reserveApprovedWithdrawal} from './payout-outbox.js';
 // VELTRIX_REGISTRATION_UNITS
@@ -506,7 +507,7 @@ async function handleApi(req, env, ctx) {
   if (method === 'GET' && path === '/api/health') {
     return json({
       ok:true,service:'crypto-wallet-api',time:now(),
-      release:'trc20-hd-v2',siteRevision:'wallet-ui-r2',scannerCatchupHops:2,
+      release:'trc20-hd-v2',siteRevision:'wallet-ui-r2',scannerCatchupHops:2,scannerTurboBuild:'turbo-v1',
       hdV2Configured: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(env.VELTRIX_TRON_XPUB_V2||'').trim()))),b=>b.toString(16).padStart(2,'0')).join('') === 'fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919',
       workerVersion:env.VELTRIX_VERSION_METADATA?.id||null,
       publicDeposits:env.VELTRIX_DEPOSITS_ENABLED==='true'&&env.VELTRIX_PUBLIC_DEPOSITS_READY==='true',
@@ -2305,7 +2306,7 @@ export default {
         continue;
       }
 
-      const result=await syncTronDeposits(env,10);
+      const result=await syncTronDeposits(env,dry ? 10 : 18);
 
       // VELTRIX_BOUNDED_BUSY_RECOVERY
       if(dry && result.skipped && result.reason==='SCANNER_BUSY'){
@@ -2356,7 +2357,7 @@ export default {
 
     if(!dry&&!financial)return;
 
-    const result=await syncTronDeposits(env,dry ? 20 : 10);
+    const result=await syncTronDeposits(env,dry ? 20 : 18);
 
     console.log(
       'VELTRIX scanner result',
@@ -2381,7 +2382,11 @@ export default {
     const url = new URL(req.url);
 
     try {
-      if (url.pathname.startsWith('/api/')) {
+      if(url.pathname==='/api/internal/tron-catchup'){
+    return handleTronCatchup(req,env);
+  }
+
+  if (url.pathname.startsWith('/api/')) {
 
         // VELTRIX_MAINTENANCE_GUARD
         if(env.VELTRIX_MAINTENANCE_MODE==='true'){

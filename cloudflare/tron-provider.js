@@ -1,3 +1,5 @@
+export const TRON_REQUEST_BUDGET=Symbol('tron-request-budget');
+
 const API =
  'https://tron-mainnet.core.chainstack.com/walletsolidity';
 
@@ -26,6 +28,15 @@ export async function tronRequest(env, method, body = {}) {
     const attempts=2;
     const timeout=dry?8000:10000;
     for (let attempt=0; attempt<attempts; attempt++) {
+
+  const budget=env[TRON_REQUEST_BUDGET];
+
+  if(budget){
+   if(budget.used>=46)
+    throw Error('TRON_REQUEST_BUDGET_EXHAUSTED');
+
+   budget.used++;
+  }
 
   let response;
 

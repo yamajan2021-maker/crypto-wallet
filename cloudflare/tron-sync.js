@@ -7,12 +7,16 @@ import {
  releaseTronLock
 } from './tron-lock.js';
 import {findKnownRecipients} from './tron-address-filter.js';
-import {getConfirmedHeight} from './tron-provider.js';
+import {getConfirmedHeight,TRON_REQUEST_BUDGET} from './tron-provider.js';
 import {scanBlock} from './tron-scanner.js';
 import {getCursor,advanceCursor} from './tron-cursor.js';
 import {creditConfirmedTransfer} from './chain-credit.js';
 
 export async function syncTronDeposits(env,limit=5){
+ env=Object.assign(Object.create(env),{
+   [TRON_REQUEST_BUDGET]:{used:0}
+  });
+
  const recipientCache={revision:null,addresses:null};
 
 
@@ -34,7 +38,7 @@ export async function syncTronDeposits(env,limit=5){
  }
 
  const rawDB=env.DB;
-  const budget=createScannerBudget(rawDB,dryRun ? 44 : 36);
+  const budget=createScannerBudget(rawDB,44);
   const DB=budget.DB;
 
  const lockTTL=dryRun?90000:600000;
@@ -88,7 +92,7 @@ export async function syncTronDeposits(env,limit=5){
 
   try{
     while(cursor.height<end){
-        if(dryRun && Date.now()-started>=25000){
+        if(Date.now()-started>=(dryRun?25000:45000)){
             stats.timeStopped=true;
             break;
         }
@@ -99,7 +103,7 @@ await renewIfNeeded();
 // VELTRIX_BOUNDED_PREFETCH
 let block;
 
-if(dryRun){
+{
  const next=cursor.height+1;
 
  if(!prefetched.has(next)){
@@ -130,10 +134,6 @@ if(dryRun){
     block.parentHash!==cursor.hash){
   throw new Error('BLOCK_CONTINUITY_ERROR');
  }
-}else{
- block=await scanBlock(
-  env,cursor.height+1,cursor.hash
- );
 }
 
 
@@ -192,7 +192,10 @@ if(dryRun){
 
 
     }catch(error){
-      if(error.message!=='SCANNER_DB_BUDGET_EXHAUSTED' ||
+      if(![
+   'SCANNER_DB_BUDGET_EXHAUSTED',
+   'TRON_REQUEST_BUDGET_EXHAUSTED'
+  ].includes(error.message) ||
          stats.blocks===0){
         throw error;
       }
