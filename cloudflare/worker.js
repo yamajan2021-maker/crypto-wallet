@@ -1,3 +1,4 @@
+import {beginMission,finishMission,readMissionRun,safeMissionLink,missionDuration} from './mission-state.js';
 import {runStabilityCheck} from './veltrix-stability.js';
 import {syncTronDeposits} from './tron-sync.js';
 import {toUnits} from './money.js';
@@ -186,11 +187,11 @@ async function saveUser(DB, u) {
   };
   await DB.prepare(
     `UPDATE users SET name=?, kyc_status=?, referral_code=?,
-    referred_by=?, profile_photo=?, mission_starts=?, extra_json=? WHERE id=?`
+    referred_by=?, profile_photo=?, extra_json=? WHERE id=?`
   ).bind(
     u.name, u.kycStatus || 'not_verified',
     u.referralCode || null, u.referredBy || null,
-    u.profilePhoto || '', JSON.stringify(u.missionStarts || {}),
+    u.profilePhoto || '',
     JSON.stringify(extra), u.id
   ).run();
 }
@@ -505,7 +506,7 @@ async function handleApi(req, env, ctx) {
   if (method === 'GET' && path === '/api/health') {
     return json({
       ok:true,service:'crypto-wallet-api',time:now(),
-      release:'trc20-hd-v2',
+      release:'trc20-hd-v2',siteRevision:'final-site-r1',
       hdV2Configured: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(env.VELTRIX_TRON_XPUB_V2||'').trim()))),b=>b.toString(16).padStart(2,'0')).join('') === 'fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919',
       workerVersion:env.VELTRIX_VERSION_METADATA?.id||null,
       publicDeposits:env.VELTRIX_DEPOSITS_ENABLED==='true'&&env.VELTRIX_PUBLIC_DEPOSITS_READY==='true',
@@ -1368,10 +1369,11 @@ if (method === 'GET' && path === '/api/history') {
         id: m.id,
         title: m.title,
         description: m.description,
-        videoUrl: m.videoUrl,
+        videoUrl: safeMissionLink(m.videoUrl),
         reward: m.reward,
         durationSeconds: m.durationSeconds,
-        completed: completedEvents.has(`mission:${m.id}:${auth.user.id}`)
+        completed: completedEvents.has(`mission:${m.id}:${auth.user.id}`),
+        ...readMissionRun(auth.user.missionStarts,m)
       }))
     });
   }
@@ -1383,59 +1385,26 @@ if (method === 'GET' && path === '/api/history') {
 
     const missionId = decodeURIComponent(match[1]);
     const action = match[2];
-    const missions = await getMissions(DB);
-    const mission = missions.find(m => m.id === missionId && m.active);
-
-    if (!mission) return json({ message: 'مأموریت پیدا نشد.' }, 404);
-
+    const row=await DB.prepare('SELECT data_json FROM missions WHERE id=?').bind(missionId).first();
+    const mission=row&&parseJSON(row.data_json);
+    if (!mission || mission.id!==missionId || !mission.active || !/^mission_[a-zA-Z0-9_-]{1,80}$/.test(missionId)) {
+      return json({message:'مأموریت پیدا نشد.'},404);
+    }
     const eventId = `mission:${mission.id}:${auth.user.id}`;
-    const existingReward=await DB.prepare(
-      'SELECT id FROM ledger WHERE event_id=?'
-    ).bind(eventId).first();
-
-    if (existingReward) {
-      return json({ message: 'این مأموریت قبلاً تکمیل شده است.' }, 409);
+    const existing=await DB.prepare('SELECT id FROM ledger WHERE event_id=?').bind(eventId).first();
+    if(existing)return json({message:'این مأموریت قبلاً تکمیل شده است.'},409);
+    if(action==='start'){
+      const run=await beginMission(DB,auth.user.id,mission,id('start_'));
+      if(!run)return json({message:'این مأموریت قبلاً تکمیل شده است.'},409);
+      return json({...run,durationSeconds:mission.durationSeconds});
     }
-
-    const user = auth.user;
-    user.missionStarts = user.missionStarts || {};
-
-    if (action === 'start') {
-      const startId = id('start_');
-      user.missionStarts[mission.id] = {
-        startId,
-        startedAt: Date.now()
-      };
-      await saveUser(DB, user);
-      return json({ startId, durationSeconds: mission.durationSeconds });
-    }
-
-    const body = await readBody(req);
-    const start = user.missionStarts[mission.id];
-
-    if (!start || !body || body.startId !== start.startId) {
-      return json({ message: 'ابتدا مأموریت را شروع کنید.' }, 400);
-    }
-
-    if (Date.now() - start.startedAt < Math.max(5, Number(mission.durationSeconds || 30)) * 1000) {
-      return json({ message: 'زمان تماشای ویدیو هنوز تکمیل نشده است.' }, 400);
-    }
-
-    const paid = await addLedger(
-      DB, user, 'mission_reward', mission.reward,
-      `پاداش مأموریت: ${mission.title}`, eventId
-    );
-
-    if (!paid) return json({ message: 'پاداش قبلاً پرداخت شده است.' }, 409);
-
-    delete user.missionStarts[mission.id];
-    await saveUser(DB, user);
-
-    return json({
-      message: 'پاداش به موجودی داخلی اضافه شد.',
-      reward: mission.reward,
-      balance: user.balance
-    });
+    const body=await readBody(req);
+    const run=readMissionRun(auth.user.missionStarts,mission);
+    if(!run||body?.startId!==run.startId)return json({message:'ابتدا مأموریت را شروع کنید.'},400);
+    if(run.remainingSeconds>0)return json({message:'زمان تماشای ویدیو هنوز تکمیل نشده است.'},400);
+    const result=await finishMission(DB,auth.user.id,mission,row.data_json,run,body.startId,id('tx_'));
+    if(!result.paid)return json({message:'این مأموریت قبلاً تکمیل شده است.'},409);
+    return json({message:'پاداش به موجودی داخلی اضافه شد.',reward:result.reward,balance:result.balance});
   }
 
 
@@ -1902,11 +1871,11 @@ return json({
 
       const title = String(body.title || '').trim().slice(0, 150);
       const reward = Number(body.reward);
-      const durationSeconds = Number(body.durationSeconds || 30);
+      const durationSeconds = Number(body.durationSeconds ?? 30);
+      const videoUrl = body.videoUrl ? safeMissionLink(body.videoUrl) : '';
 
       if (!title || !isValidRewardAmount(body.reward) ||
-          !Number.isFinite(durationSeconds) || durationSeconds < 5 ||
-          durationSeconds > 86400) {
+          !missionDuration(durationSeconds) || videoUrl===null) {
         return json({ message: 'عنوان، پاداش یا زمان نامعتبر است.' }, 400);
       }
 
@@ -1914,7 +1883,7 @@ return json({
         id: id('mission_'),
         title,
         description: String(body.description || '').slice(0, 1000),
-        videoUrl: String(body.videoUrl || '').slice(0, 2000),
+        videoUrl,
         reward,
         durationSeconds,
         active: body.active !== false,
@@ -1943,12 +1912,15 @@ return json({
       const mission = parseJSON(row.data_json);
       if (body.title !== undefined) {
         mission.title = String(body.title).trim().slice(0, 150);
+        if(!mission.title)return json({message:'عنوان، پاداش یا زمان نامعتبر است.'},400);
       }
       if (body.description !== undefined) {
         mission.description = String(body.description).slice(0, 1000);
       }
       if (body.videoUrl !== undefined) {
-        mission.videoUrl = String(body.videoUrl).slice(0, 2000);
+        const link=body.videoUrl?safeMissionLink(body.videoUrl):'';
+        if(link===null)return json({message:'عنوان، پاداش یا زمان نامعتبر است.'},400);
+        mission.videoUrl=link;
       }
       if (body.reward !== undefined) {
         const reward = Number(body.reward);
@@ -1959,16 +1931,20 @@ return json({
       }
       if (body.durationSeconds !== undefined) {
         const duration = Number(body.durationSeconds);
-        if (!Number.isFinite(duration) || duration < 5 || duration > 86400) {
+        if (!missionDuration(duration)) {
           return json({ message: 'زمان نامعتبر است.' }, 400);
         }
         mission.durationSeconds = duration;
       }
-      if (body.active !== undefined) mission.active = Boolean(body.active);
+      if (body.active !== undefined) {
+        if(typeof body.active!=='boolean')return json({message:'اطلاعات نامعتبر است.'},400);
+        mission.active=body.active;
+      }
 
-      await DB.prepare(
-        'UPDATE missions SET data_json=? WHERE id=?'
-      ).bind(JSON.stringify(mission), missionId).run();
+      const changed=await DB.prepare(
+        'UPDATE missions SET data_json=? WHERE id=? AND data_json=?'
+      ).bind(JSON.stringify(mission), missionId,row.data_json).run();
+      if(Number(changed.meta?.changes)!==1)return json({message:'اطلاعات به‌روز شد.'},409);
 
       return json({ message: 'مأموریت ویرایش شد.', mission });
     }

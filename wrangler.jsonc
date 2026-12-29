@@ -41,7 +41,7 @@
     ]
   },
   "vars": {
-    "VELTRIX_CHAIN_CREDIT_ENABLED": "false",
+    "VELTRIX_CHAIN_CREDIT_ENABLED": "true",
     "VELTRIX_DEPOSITS_ENABLED": "false",
     "VELTRIX_MANUAL_DEPOSITS_ENABLED": "false",
     "VELTRIX_PUBLIC_DEPOSITS_READY": "false",

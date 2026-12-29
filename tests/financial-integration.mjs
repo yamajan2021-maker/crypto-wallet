@@ -36,6 +36,7 @@ CREATE TABLE users (
  created_at TEXT,
  extra_json TEXT DEFAULT '{}'
 );
+CREATE TABLE missions (id TEXT PRIMARY KEY,data_json TEXT);
 CREATE TABLE app_settings (
  setting_key TEXT PRIMARY KEY,
  setting_value TEXT
@@ -285,6 +286,30 @@ const historyResponse=await worker.fetch(new Request('https://test.invalid/api/d
 const history=await historyResponse.json();
 check('Confirmed blockchain deposit appears in user history',historyResponse.status===200&&history.deposits.some(x=>x.id==='synthetic-history'&&x.amount===1.234567&&x.status==='completed'&&x.txid===syntheticTx));
 check('History is read only',balance()===held);
+
+const missionCreate=await post('/api/admin/missions',{title:'Test mission',videoUrl:'https://example.invalid/video',reward:2.000001,durationSeconds:5,active:true},admin);
+check('Admin mission creation',missionCreate.status===201);
+const mid=missionCreate.data.mission.id;
+const run=await post('/api/missions/'+mid+'/start',{});
+check('Mission started',run.status===200&&!!run.data.startId);
+const early=await post('/api/missions/'+mid+'/complete',{startId:run.data.startId});
+check('Early mission claim blocked',early.status===400&&balance()===held);
+const again=await post('/api/missions/'+mid+'/start',{});
+check('Repeated start preserves progress',again.status===200&&again.data.startId===run.data.startId);
+const listed=await worker.fetch(new Request('https://test.invalid/api/missions',{headers:{Authorization:'Bearer '+user}}),env,{waitUntil(){}});
+check('Mission progress survives refresh',(await listed.json()).missions.some(m=>m.id===mid&&m.startId===run.data.startId));
+const starts=JSON.parse(db.prepare("SELECT mission_starts FROM users WHERE id='test-user'").get().mission_starts);
+starts[mid].startedAt=Date.now()-6000;
+db.prepare("UPDATE users SET mission_starts=? WHERE id='test-user'").run(JSON.stringify(starts));
+const missionPaid=await post('/api/missions/'+mid+'/complete',{startId:run.data.startId});
+check('Mission pays exact units once',missionPaid.status===200&&balance()===held+2000001);
+const dupMission=await post('/api/missions/'+mid+'/complete',{startId:run.data.startId});
+check('Duplicate mission payout blocked',dupMission.status===409&&balance()===held+2000001);
+const edit=await worker.fetch(new Request('https://test.invalid/api/admin/missions/'+mid,{method:'PATCH',headers:{Authorization:'Bearer '+admin,'Content-Type':'application/json'},body:JSON.stringify({active:false})}),env,{waitUntil(){}});
+check('Admin mission deactivation',edit.status===200);
+const invalidLink=await post('/api/admin/missions',{title:'bad',videoUrl:'javascript:alert(1)',reward:1,durationSeconds:5},admin);
+check('Unsafe mission URL blocked',invalidLink.status===400);
+
 db.close();
 
 console.log('========================');

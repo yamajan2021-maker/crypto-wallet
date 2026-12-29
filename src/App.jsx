@@ -1,3 +1,5 @@
+import {emptyPaper,readPaper,paperOrder} from './paper-trade.js';
+import {finalText} from './final-i18n.js';
 const VX_DEPOSIT_I18N = {
   "fa": {
     "title": "دریافت USDT",
@@ -363,7 +365,11 @@ function WalletApp({language,setLanguage}){
   const [tradeAmount,setTradeAmount]=useState('');
   const [tradeBusy,setTradeBusy]=useState(false);
   const [tradeMessage,setTradeMessage]=useState('');
-  const [tradeRecords,setTradeRecords]=useState([]);
+  const [paper,setPaper]=useState(null);
+  const paperOwner=user?.id||null;
+  const paperState=paper?.owner===paperOwner&&paperOwner?paper.account:emptyPaper();
+  const tradeRecords=paperOwner?paperState.records:[];
+  const f=k=>finalText(language,k);
 
   const [marketPage,setMarketPage]=useState(1);
   const [marketSearch,setMarketSearch]=useState('');
@@ -372,6 +378,11 @@ function WalletApp({language,setLanguage}){
   const [history,setHistory]=useState([]);
   const [referral,setReferral]=useState(null);
   const [missions,setMissions]=useState([]);
+  const [missionError,setMissionError]=useState(false);
+  const [missionBusy,setMissionBusy]=useState(null);
+  const missionLock=useRef(false);
+  const [missionClock,setMissionClock]=useState(Date.now());
+  const [editMission,setEditMission]=useState(null);
   const [withdrawals,setWithdrawals]=useState([]);
   const [deposits,setDeposits]=useState([]);
   const [depositAmount,setDepositAmount]=useState('');
@@ -422,13 +433,17 @@ function WalletApp({language,setLanguage}){
 
 
   useEffect(()=>{
-    if(page !== 'معامله' || !token) return;
-    let active = true;
-    request('/trades',token)
-      .then(data=>{if(active)setTradeRecords(data.trades||[]);})
-      .catch(()=>{if(active)setTradeRecords([]);});
-    return ()=>{active=false;};
-  },[page,token]);
+    if(!paperOwner){setPaper(null);return;}
+    let account=emptyPaper();
+    try{account=readPaper(localStorage.getItem('vx_paper:'+paperOwner));}catch{}
+    setPaper({owner:paperOwner,account});
+  },[paperOwner]);
+  useEffect(()=>{
+    if(page!=='مأموریت‌ها')return;
+    setMissionClock(Date.now());
+    const timer=setInterval(()=>setMissionClock(Date.now()),1000);
+    return ()=>clearInterval(timer);
+  },[page]);
 
   useEffect(()=>{
     if(page !== 'معامله') return;
@@ -486,7 +501,8 @@ function WalletApp({language,setLanguage}){
       referralCode:r.referralCode||me.user.referralCode||'',
       loadError:results[2].status==='rejected'
     });
-    setMissions(m.missions||[]);
+    setMissions((m.missions||[]).map(x=>({...x,readyAt:Date.now()+Number(x.remainingSeconds||0)*1000})));
+    setMissionError(results[3].status==='rejected');
     setWithdrawals(wd.withdrawals||[]);
   }
 
@@ -753,43 +769,18 @@ function WalletApp({language,setLanguage}){
 
   async function submitTrade(e){
     e.preventDefault();
-    if(!token || !selectedMarketCoin){
-      setTradeMessage('ابتدا وارد حساب شوید و یک ارز انتخاب کنید.');
-      return;
-    }
-    const symbol=String(selectedMarketCoin.symbol||'').toUpperCase();
-    if(!['BTC','ETH','SOL'].includes(symbol)){
-      setTradeMessage('فعلاً فقط BTC، ETH و SOL قابل معامله آزمایشی هستند.');
-      return;
-    }
-    const value=Number(tradeAmount);
-    if(!Number.isFinite(value)||value<=0){
-      setTradeMessage('مقدار معتبر وارد کنید.');
-      return;
-    }
-    setTradeBusy(true);
-    setTradeMessage('در حال ثبت سفارش آزمایشی...');
+    if(!paperOwner||!selectedMarketCoin)return;
     try{
-      const clientOrderId='trade_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
-      const result=await request('/trade',token,{
-        method:'POST',
-        body:JSON.stringify({
-          side:tradeSide,
-          symbol,
-          amount:value,
-          clientOrderId
-        })
+      const account=paperOrder(paperState,{
+        symbol:String(selectedMarketCoin.symbol||'').toUpperCase(),
+        side:tradeSide,amount:Number(tradeAmount),
+        price:Number(selectedMarketCoin.current_price),
+        id:crypto.randomUUID(),createdAt:new Date().toISOString()
       });
-      await loadUser(token);
-      const latest=await request('/trades',token);
-      setTradeRecords(latest.trades||[]);
-      setTradeAmount('');
-      setTradeMessage(result.message||'معامله ثبت شد.');
-    }catch(error){
-      setTradeMessage(error.message||'ثبت معامله ناموفق بود.');
-    }finally{
-      setTradeBusy(false);
-    }
+      localStorage.setItem('vx_paper:'+paperOwner,JSON.stringify(account));
+      setPaper({owner:paperOwner,account});
+      setTradeAmount('');setTradeMessage(f('demoRecorded'));
+    }catch(error){setTradeMessage(f(error.message==='insufficientDemo'?'insufficientDemo':'invalidOrder'));}
   }
 
 
@@ -1037,22 +1028,31 @@ function WalletApp({language,setLanguage}){
     }catch(e){setMessage(e.message);}
   }
 
-  async function startMission(m){
-    try{
-      const d=await request('/missions/'+m.id+'/start',token,{method:'POST',body:JSON.stringify({})});
-      setMessage('ویدیو را تماشا کن؛ پس از تکمیل زمان پاداش را دریافت کن.');
-      setMissions(old=>old.map(x=>x.id===m.id?{...x,startId:d.startId}:x));
-    }catch(e){setMessage(e.message);}
+  const missionRemaining=m=>m.startId?Math.max(0,Math.ceil(((m.readyAt||0)-missionClock)/1000)):null;
+  async function reloadMissions(){
+    const d=await request('/missions',token);
+    setMissions((d.missions||[]).map(m=>({...m,readyAt:Date.now()+Number(m.remainingSeconds||0)*1000})));
+    setMissionError(false);
   }
-
-  async function completeMission(m){
+  async function startMission(m){
+    if(missionLock.current)return;
+    missionLock.current=true;setMissionBusy(m.id);
     try{
-      await request('/missions/'+m.id+'/complete',token,{method:'POST',body:JSON.stringify({startId:m.startId})});
-      await refreshUser();
-      const d=await request('/missions',token);
-      setMissions(d.missions||[]);
-      setMessage('پاداش مأموریت ثبت شد.');
+      const d=await request('/missions/'+encodeURIComponent(m.id)+'/start',token,{method:'POST',body:'{}'});
+      setMissionClock(Date.now());
+      setMissions(old=>old.map(x=>x.id===m.id?{...x,...d,readyAt:Date.now()+Number(d.remainingSeconds||0)*1000}:x));
     }catch(e){setMessage(e.message);}
+    finally{missionLock.current=false;setMissionBusy(null);}
+  }
+  async function completeMission(m){
+    if(missionLock.current)return;
+    missionLock.current=true;setMissionBusy(m.id);
+    try{
+      await request('/missions/'+encodeURIComponent(m.id)+'/complete',token,{method:'POST',body:JSON.stringify({startId:m.startId})});
+      await refreshUser();
+      setMessage('پاداش مأموریت ثبت شد.');
+    }catch(e){setMessage(e.message);await reloadMissions().catch(()=>{});}
+    finally{missionLock.current=false;setMissionBusy(null);}
   }
 
   async function handleTopAvatarChange(e){
@@ -1111,11 +1111,21 @@ function WalletApp({language,setLanguage}){
 
   async function createMission(e){
     e.preventDefault();
-    await adminAction('/admin/missions',{
-      title:missionTitle,description:missionDescription,videoUrl:missionVideo,
-      reward:Number(missionReward),durationSeconds:Number(missionDuration),active:true
-    });
-    setMissionTitle('');setMissionDescription('');setMissionVideo('');
+    const body={title:missionTitle,description:missionDescription,videoUrl:missionVideo,reward:Number(missionReward),durationSeconds:Number(missionDuration),...(editMission?{}:{active:true})};
+    try{
+      await request('/admin/missions'+(editMission?'/'+encodeURIComponent(editMission):''),adminToken,{method:editMission?'PATCH':'POST',body:JSON.stringify(body)});
+      await loadAdmin(adminToken);setEditMission(null);
+      setMissionTitle('');setMissionDescription('');setMissionVideo('');
+      setMessage('عملیات با موفقیت انجام شد.');
+    }catch(e){setMessage(e.message);}
+  }
+  function selectMission(m){
+    setEditMission(m.id);setMissionTitle(m.title||'');setMissionDescription(m.description||'');
+    setMissionVideo(m.videoUrl||'');setMissionReward(String(m.reward));setMissionDuration(String(m.durationSeconds));
+  }
+  async function toggleMission(m){
+    try{await request('/admin/missions/'+encodeURIComponent(m.id),adminToken,{method:'PATCH',body:JSON.stringify({active:!m.active})});await loadAdmin(adminToken);}
+    catch(e){setMessage(e.message);}
   }
 
   function openAdmin(){
@@ -1354,7 +1364,7 @@ function logout(){
       </div>)}
     </section>
     <section className="panel">
-      <h2>{vxUi("ساخت مأموریت جدید",language)}</h2>
+      <h2>{editMission?f("edit"):vxUi("ساخت مأموریت جدید",language)}</h2>
       <form onSubmit={createMission}>
         <label>{vxUi("عنوان مأموریت",language)}</label>
         <input value={missionTitle} onChange={e=>setMissionTitle(e.target.value)} required/>
@@ -1363,11 +1373,17 @@ function logout(){
         <label>{vxUi("لینک ویدیو",language)}</label>
         <input value={missionVideo} onChange={e=>setMissionVideo(e.target.value)}/>
         <label>{vxUi("پاداش USDT",language)}</label>
-        <input type="number" value={missionReward} onChange={e=>setMissionReward(e.target.value)} required/>
+        <input type="number" min="0.000001" step="0.000001" value={missionReward} onChange={e=>setMissionReward(e.target.value)} required/>
         <label>{vxUi("مدت ویدیو به ثانیه",language)}</label>
-        <input type="number" value={missionDuration} onChange={e=>setMissionDuration(e.target.value)} required/>
-        <button className="submit">{vxUi("ساخت مأموریت",language)}</button>
+        <input type="number" min="5" max="86400" step="1" value={missionDuration} onChange={e=>setMissionDuration(e.target.value)} required/>
+        <button className="submit">{editMission?f('save'):vxUi("ساخت مأموریت",language)}</button>
+        {editMission&&<button type="button" onClick={()=>{setEditMission(null);setMissionTitle('');setMissionDescription('');setMissionVideo('');setMissionReward('2');setMissionDuration('30');}}>{f('cancel')}</button>}
       </form>
+      <h3>{f('existingMissions')}</h3>
+      {adminMissions.map(m=><div className="coin" key={m.id}><div><strong>{m.title}</strong><small>{m.active?f('active'):f('inactive')} · {m.reward} USDT</small></div>
+        <button type="button" onClick={()=>selectMission(m)}>{f('edit')}</button>
+        <button type="button" onClick={()=>toggleMission(m)}>{m.active?f('inactive'):f('active')}</button>
+      </div>)}
     </section>
     <section className="panel">
       <h2>{vxUi("درخواست‌های واریز",language)}</h2>
@@ -1982,7 +1998,7 @@ setMessage('');
 
     {page==='دعوت دوستان'&&<section className="panel">
       <h2>{t("inviteFriends")}</h2>
-      <h1>{referral?.reward||2} USDT</h1>
+      <h1>{referral?.loadError||referral?.reward==null?"—":referral.reward} USDT</h1>
       <p>{t("inviteReward")}</p>
       {referral?.loadError&&<div className="notice">
         {vxText("اطلاعات دعوت کامل دریافت نشد.",language)}
@@ -1991,7 +2007,7 @@ setMessage('');
         </button>
       </div>}
       <div className="notice">{t("yourInviteCode")}: {referral?.referralCode||(vxText("کد دعوت در دسترس نیست",language))}</div>
-      <p>{t("invitedCount")}: {referral?.invited||0}</p>
+      <p>{t("invitedCount")}: {referral?.loadError||referral?.invited==null?"—":referral.invited}</p>
       <button className="submit" disabled={!referral?.referralCode} onClick={async()=>{
         try{
           await navigator.clipboard.writeText(referral.referralCode);
@@ -2016,7 +2032,9 @@ setMessage('');
 
     {page==='مأموریت‌ها'&&<section className="panel">
       <h2>{t("missionsTitle")}</h2>
-      {missions.length===0?<p>{t("noMissions")}</p>:missions.map(m=><div className="coin" key={m.id}>
+      {missionError&&<div className="notice">{f('missionError')} <button type="button" onClick={()=>reloadMissions().catch(()=>setMissionError(true))}>{vxText("تلاش مجدد",language)}</button></div>}
+      <small>{f('timerNotice')}</small>
+      {!missionError&&missions.length===0?<p>{t("noMissions")}</p>:missions.map(m=><div className="coin" key={m.id}>
         <div>
           <strong>{m.title}</strong>
           <small>{m.description}</small>
@@ -2024,8 +2042,8 @@ setMessage('');
           {m.videoUrl&&<p><a href={m.videoUrl} target="_blank" rel="noreferrer">{t("watchVideo")}</a></p>}
         </div>
         {m.completed?<span className="gain">{t("completed")}</span>:m.startId?
-          <button onClick={()=>completeMission(m)}>{t("claimReward")}</button>:
-          <button onClick={()=>startMission(m)}>{t("startMission")}</button>}
+          <button disabled={missionBusy!==null||missionRemaining(m)>0} onClick={()=>completeMission(m)}>{missionRemaining(m)>0?missionRemaining(m)+" "+f("seconds"):t("claimReward")}</button>:
+          <button disabled={missionBusy!==null} onClick={()=>startMission(m)}>{t("startMission")}</button>}
       </div>)}
     </section>}
 
@@ -2046,11 +2064,11 @@ setMessage('');
       </div>
       <p>{t("selectedMode")}: {tradeSide==='BUY'?t('buyMode'):t('sellMode')}</p>
       <section className="panel" style={{margin:'14px 0',padding:14}}>
-        <h3>{t("demoOrder")}</h3>
+        <h3>{f("paperTitle")}</h3><p className="notice">{f("paperHelp")}</p>
         {selectedMarketCoin&&<>
           <p>{t("selectedCoin")}: <strong>{selectedMarketCoin.name} ({String(selectedMarketCoin.symbol||'').toUpperCase()})</strong></p>
-          <p>{t("displayPrice")}: <strong>{Number(selectedMarketCoin.current_price||0).toLocaleString('en-US',{maximumFractionDigits:8})} USDT</strong></p>
-          <p>{t("availableBalance")}: <strong>{tradeSide==='BUY'?(wallet?.wallets?.USDT?.available??0)+' USDT':(wallet?.wallets?.[String(selectedMarketCoin.symbol||'').toUpperCase()]?.available??0)+' '+String(selectedMarketCoin.symbol||'').toUpperCase()}</strong></p>
+          <p>{t("displayPrice")}: <strong>{Number(selectedMarketCoin.current_price||0).toLocaleString('en-US',{maximumFractionDigits:8})} USD</strong></p>
+          <p>{t("availableBalance")}: <strong>{tradeSide==='BUY'?paperState.cash.toFixed(2)+' '+f('virtualUSD'):(paperState.coins[String(selectedMarketCoin.symbol||'').toUpperCase()]||0).toFixed(8)+' '+String(selectedMarketCoin.symbol||'').toUpperCase()}</strong></p>
         </>}
         <form onSubmit={submitTrade}>
           <label>{tradeSide==='BUY'?t('buyAmount'):t('sellAmount')}</label>
@@ -2068,14 +2086,14 @@ setMessage('');
             {tradeBusy?t("processing"):tradeSide==='BUY'?t('confirmBuy'):t('confirmSell')}
           </button>
         </form>
-        {tradeMessage&&<p role="status">{vxText(tradeMessage,language)}</p>}
+        {tradeMessage&&<p role="status">{tradeMessage}</p>}
       </section>
       <section className="panel" style={{margin:'14px 0',padding:14}}>
         <h3>{t("latestTrades")}</h3>
-        {tradeRecords.length===0?<p>{t("noTrades")}</p>:tradeRecords.slice(0,10).map(t=>
-          <div className="coin" key={t.id}>
-            <div><strong>{t.side==='BUY'?'خرید':'فروش'} {t.symbol}</strong><small>{t.createdAt}</small></div>
-            <strong>{Number(t.quantity).toFixed(8)} {t.symbol}</strong>
+        {tradeRecords.length===0?<p>{t("noTrades")}</p>:tradeRecords.slice(0,10).map(record=>
+          <div className="coin" key={record.id}>
+            <div><strong>{record.side==='BUY'?t("buy"):t("sell")} {record.symbol}</strong><small>{record.createdAt}</small></div>
+            <strong>{Number(record.quantity).toFixed(8)} {record.symbol}</strong>
           </div>
         )}
       </section>
