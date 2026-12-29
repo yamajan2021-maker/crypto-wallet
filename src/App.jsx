@@ -1316,28 +1316,6 @@ function logout(){
           </div>
         }
         <div className="coin-right"><small>{u.kycStatus}</small><small>{u.balance||0} USDT</small></div>
-        <input type="text" inputMode="decimal" placeholder={vxUi("مبلغ شارژ آزمایشی USDT",language)} value={adminCreditAmounts[u.id]||''} onChange={e=>setAdminCreditAmounts(v=>({...v,[u.id]:e.target.value}))}/>
-        <button onClick={()=>{
-          const raw=String(adminCreditAmounts[u.id]||'').replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(',','.');
-          const amount=Number(raw);
-          if(!Number.isFinite(amount)||amount<=0||amount>1000){setMessage('مبلغ باید بیشتر از صفر و حداکثر ۱۰۰۰ USDT باشد.');return;}
-          setAdminCreditConfirm({userId:u.id,amount});
-          setMessage('مبلغ بررسی شد. برای ثبت، تأیید شارژ را بزن.');
-        }}>{vxUi("بررسی مبلغ",language)}</button>
-        {adminCreditConfirm?.userId===u.id&&<div className="panel">
-          <p>{vxUi("تأیید شارژ آزمایشی",language)} {adminCreditConfirm.amount} USDT {vxUi("برای",language)} {u.name}?</p>
-          <button onClick={async()=>{
-            try{
-              const requestId='credit_'+Date.now()+'_'+Math.random().toString(36).slice(2,10);
-              const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/test-credit',adminToken,{method:'POST',body:JSON.stringify({amount:adminCreditConfirm.amount,requestId})});
-              await loadAdmin(adminToken);
-              setAdminCreditAmounts(v=>({...v,[u.id]:''}));
-              setAdminCreditConfirm(null);
-              setMessage(r.message||'شارژ آزمایشی ثبت شد.');
-            }catch(e){setMessage(e.message);}
-          }}>{vxUi("تأیید شارژ",language)}</button>
-          <button onClick={()=>setAdminCreditConfirm(null)}>{vxUi("لغو",language)}</button>
-        </div>}
         <input type="password" autoComplete="new-password" minLength="8" placeholder={vxUi("رمز جدید، حداقل ۸ حرف",language)} value={adminResetPasswords[u.id]||''} onChange={e=>setAdminResetPasswords(v=>({...v,[u.id]:e.target.value}))}/>
         <button onClick={async()=>{const pw=adminResetPasswords[u.id]||'';if(pw.length<8){setMessage('رمز جدید باید حداقل ۸ حرف باشد.');return;}if(!window.confirm(vxUi("رمز این کاربر تغییر کند؟ نشست‌های قبلی او باطل می‌شود.",language)))return;try{const r=await request('/admin/users/'+encodeURIComponent(u.id)+'/password',adminToken,{method:'POST',body:JSON.stringify({newPassword:pw})});setMessage(r.message||'رمز تغییر کرد.');setAdminResetPasswords(v=>({...v,[u.id]:''}));}catch(e){setMessage(e.message);}}}>{vxUi("تعیین رمز جدید",language)}</button>
         <button onClick={()=>adminAction('/admin/users/'+u.id+'/status',{status:u.status==='blocked'?'active':'blocked'})}>
@@ -1720,13 +1698,13 @@ setMessage('');
           </button>
         </div>
       </div>
-      <p className="notice">{t("internalNotice")}</p>
+
       <h2>{t("myAssets")}</h2>
-      {['USDT','BTC','ETH','SOL'].map(coin=>{
+      {['USDT'].map(coin=>{
         const asset = wallet?.wallets?.[coin] || {available:0,locked:0};
         return <div className="coin" key={coin}>
           <div className="asset-identity"><span className={'asset-symbol asset-'+coin}>{{USDT:'₮',BTC:'₿',ETH:'Ξ',SOL:'≋'}[coin]}</span><strong>{coin}</strong></div>
-          <div className="coin-right"><small>{t("available")}</small><strong>{shownBalance(asset.available)}</strong><small>{t("locked")}: {shownBalance(asset.locked)}</small></div>
+          <div className="coin-right"><small>{t("available")}</small><strong>{wallet?.balance==null?"—":shownBalance(wallet.balance)}</strong></div>
         </div>;
       })}
 
