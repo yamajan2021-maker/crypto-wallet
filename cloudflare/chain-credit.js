@@ -52,7 +52,7 @@ export async function creditConfirmedTransfer(DB,t,receipt,lockOwner){
  }
 
  const owner=await DB.prepare(`
-  SELECT user_id FROM receive_addresses
+  SELECT user_id FROM receive_addresses_v2
   WHERE address=? AND asset='USDT'
   AND network='TRC20'
  `).bind(t.to).first();

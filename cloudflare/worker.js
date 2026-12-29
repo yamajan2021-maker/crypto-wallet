@@ -505,7 +505,8 @@ async function handleApi(req, env, ctx) {
   if (method === 'GET' && path === '/api/health') {
     return json({
       ok:true,service:'crypto-wallet-api',time:now(),
-      release:'trc20-pilot-r1',
+      release:'trc20-hd-v2',
+      hdV2Configured: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(env.VELTRIX_TRON_XPUB_V2||'').trim()))),b=>b.toString(16).padStart(2,'0')).join('') === 'fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919',
       workerVersion:env.VELTRIX_VERSION_METADATA?.id||null,
       publicDeposits:env.VELTRIX_DEPOSITS_ENABLED==='true'&&env.VELTRIX_PUBLIC_DEPOSITS_READY==='true',
       manualDeposits:env.VELTRIX_MANUAL_DEPOSITS_ENABLED==='true',
@@ -1141,7 +1142,7 @@ if (method === 'POST' && path === '/api/login') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
 
-    const xpub = String(env.VELTRIX_TRON_XPUB || '').trim();
+    const xpub = String(env.VELTRIX_TRON_XPUB_V2 || '').trim();
 
     const financialReady =
       env.VELTRIX_SCANNER_DRY_RUN === 'false' &&
@@ -1182,7 +1183,7 @@ if (method === 'POST' && path === '/api/login') {
     try {
       // VELTRIX_HD_FINGERPRINT_GUARD
       const expectedFingerprint =
-        '8019f5a263eb185bbce11da4893cd376d128bce11c631f52bb9bc1d957bd19ac';
+        'fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919';
 
       const digest = await crypto.subtle.digest(
         'SHA-256',
@@ -1201,7 +1202,7 @@ if (method === 'POST' && path === '/api/login') {
       const userId = auth.user.id;
 
       const findAddress = () => DB.prepare(
-        `SELECT address,derivation_index FROM receive_addresses
+        `SELECT address,derivation_index FROM receive_addresses_v2
          WHERE user_id=? AND asset='USDT' AND network='TRC20'`
       ).bind(userId).first();
 
@@ -1209,13 +1210,13 @@ if (method === 'POST' && path === '/api/login') {
 
       if (!existing) {
         const reserved = await DB.prepare(
-          `UPDATE hd_wallet_state
+          `UPDATE hd_wallet_state_v2
            SET next_index=next_index+1
-           WHERE network='TRC20'
+           WHERE network='TRC20' AND wallet_fingerprint=?
            AND next_index>=1
            AND next_index<2147483648
            RETURNING next_index-1 AS idx`
-        ).first();
+        ).bind(expectedFingerprint).first();
 
         if (!reserved) {
           throw new Error('HD allocation unavailable');
@@ -1225,11 +1226,11 @@ if (method === 'POST' && path === '/api/login') {
         const address = deriveTronAddress(xpub,index);
 
         await DB.prepare(
-          `INSERT INTO receive_addresses
-           (user_id,asset,network,address,derivation_index,created_at)
-           VALUES (?,'USDT','TRC20',?,?,?)
+          `INSERT INTO receive_addresses_v2
+           (user_id,asset,network,address,derivation_index,wallet_fingerprint,created_at)
+           VALUES (?,'USDT','TRC20',?,?,?,?)
            ON CONFLICT(user_id,asset,network) DO NOTHING`
-        ).bind(userId,address,index,Date.now()).run();
+        ).bind(userId,address,index,expectedFingerprint,Date.now()).run();
 
         existing = await findAddress();
       }

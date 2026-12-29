@@ -74,6 +74,10 @@ export async function syncTronDeposits(env,limit=5){
 
  let lastRenew=Date.now();
  const prefetched=new Map();
+ // The V1 address list is immutable after migration; load one bounded snapshot.
+ const oldRows=await DB.prepare("SELECT address FROM receive_addresses WHERE asset='USDT' AND network='TRC20' LIMIT 257").all();
+ if(!Array.isArray(oldRows.results))throw Error('RETIRED_ADDRESS_STATE_UNAVAILABLE');
+ const retired=oldRows.results.length<=256?new Set(oldRows.results.map(r=>r.address)):null;
 
   async function renewIfNeeded(){
    if(Date.now()-lastRenew>=(dryRun?20000:60000)){
@@ -144,7 +148,7 @@ if(dryRun){
       throw new Error('ADDRESS_STATE_UNAVAILABLE');
     }
 
-    await recordLegacyTransfers(DB,block);
+    await recordLegacyTransfers(DB,block,undefined,retired);
 
       // VELTRIX_BATCH_ADDRESS_FILTER
   const known=await cachedRecipients(DB,block.transfers,revision,recipientCache,findKnownRecipients);

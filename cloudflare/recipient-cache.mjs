@@ -7,7 +7,7 @@ export async function cachedRecipients(DB,transfers,revision,cache,fallback){
 
  if(cache.revision!==revision){
   const r=await DB.prepare(
-   "SELECT address FROM receive_addresses WHERE asset='USDT' AND network='TRC20' LIMIT 257"
+   "SELECT address FROM receive_addresses_v2 WHERE asset='USDT' AND network='TRC20' LIMIT 257"
   ).all();
 
   if(!Array.isArray(r.results))

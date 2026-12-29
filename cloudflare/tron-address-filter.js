@@ -13,7 +13,7 @@ export async function findKnownRecipients(DB,transfers){
 
   const result=await DB.prepare(`
    SELECT address
-   FROM receive_addresses
+   FROM receive_addresses_v2
    WHERE asset='USDT'
    AND network='TRC20'
    AND address IN (
