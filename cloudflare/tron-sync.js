@@ -41,7 +41,7 @@ export async function syncTronDeposits(env,limit=5){
   const budget=createScannerBudget(rawDB,44);
   const DB=budget.DB;
 
- const lockTTL=dryRun?90000:600000;
+ const lockTTL=dryRun?90000:120000;
     const started=Date.now();
     const owner=await acquireTronLock(DB,lockTTL);
 
@@ -84,7 +84,7 @@ export async function syncTronDeposits(env,limit=5){
  const retired=oldRows.results.length<=256?new Set(oldRows.results.map(r=>r.address)):null;
 
   async function renewIfNeeded(){
-   if(Date.now()-lastRenew>=(dryRun?20000:60000)){
+   if(Date.now()-lastRenew>=(dryRun?20000:30000)){
     await renewTronLock(DB,owner,lockTTL);
     lastRenew=Date.now();
    }
