@@ -507,7 +507,7 @@ async function handleApi(req, env, ctx) {
   if (method === 'GET' && path === '/api/health') {
     return json({
       ok:true,service:'crypto-wallet-api',time:now(),
-      release:'trc20-hd-v2',siteRevision:'wallet-ui-r2',scannerCatchupHops:2,scannerTurboBuild:'turbo-v1',
+      release:'trc20-hd-v2',siteRevision:'wallet-ui-r2',scannerCatchupHops:3,scannerTurboBuild:'turbo-v1',
       hdV2Configured: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(env.VELTRIX_TRON_XPUB_V2||'').trim()))),b=>b.toString(16).padStart(2,'0')).join('') === 'fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919',
       workerVersion:env.VELTRIX_VERSION_METADATA?.id||null,
       publicDeposits:env.VELTRIX_DEPOSITS_ENABLED==='true'&&env.VELTRIX_PUBLIC_DEPOSITS_READY==='true',
@@ -2297,7 +2297,7 @@ export default {
         b.mode!==mode ||
         !Number.isInteger(b.hops) ||
         b.hops<1 ||
-        b.hops>2 ||
+        b.hops>3 ||
         !Number.isFinite(b.createdAt) ||
         Date.now()-b.createdAt<0 ||
         Date.now()-b.createdAt>(dry?300000:120000)
@@ -2310,7 +2310,7 @@ export default {
 
       // VELTRIX_BOUNDED_BUSY_RECOVERY
       if(result.skipped && result.reason==='SCANNER_BUSY'){
-        if(b.hops<2 && Date.now()-b.createdAt<(dry?295000:115000)){
+        if(b.hops<3 && Date.now()-b.createdAt<(dry?295000:115000)){
           await env.TRON_SCAN_QUEUE.send({
             ...b,
             hops:b.hops+1
@@ -2325,7 +2325,7 @@ export default {
         JSON.stringify(result)
       );
 
-      if((result.blocks>0 && result.more) && b.hops < 2){
+      if((result.blocks>0 && result.more) && b.hops < 3){
         await env.TRON_SCAN_QUEUE.send({
           ...b,
           hops:b.hops+1
