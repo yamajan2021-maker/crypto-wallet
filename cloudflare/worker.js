@@ -2309,8 +2309,8 @@ export default {
       const result=await syncTronDeposits(env,dry ? 10 : 18);
 
       // VELTRIX_BOUNDED_BUSY_RECOVERY
-      if(dry && result.skipped && result.reason==='SCANNER_BUSY'){
-        if(b.hops<2 && Date.now()-b.createdAt<295000){
+      if(result.skipped && result.reason==='SCANNER_BUSY'){
+        if(b.hops<2 && Date.now()-b.createdAt<(dry?295000:115000)){
           await env.TRON_SCAN_QUEUE.send({
             ...b,
             hops:b.hops+1
