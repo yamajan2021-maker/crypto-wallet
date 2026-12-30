@@ -1,0 +1,415 @@
+import assert from 'node:assert/strict';
+import {randomBytes} from 'node:crypto';
+import {execFileSync} from 'node:child_process';
+
+const API='https://api.cloudflare.com/client/v4';
+const SITE='https://veltrixwallet.net';
+const END=Math.min(Date.parse('2026-12-31T06:00:00+04:30'),Date.now()+350*60000);
+
+const mainToken=process.env.CLOUDFLARE_API_TOKEN;
+const analyticsToken=process.env.CLOUDFLARE_ANALYTICS_TOKEN;
+const workerToken=process.env.CLOUDFLARE_WORKER_TOKEN;
+
+let version=null;
+let root,account,db,secret='';
+let expiry=0,calls=0,total=0,errors=0,authGrace=0;
+let quotaTime=0,statusTime=0,initial=null;
+let stop=false;
+
+process.on('SIGINT',()=>stop=true);
+process.on('SIGTERM',()=>stop=true);
+
+const running=()=>!stop&&Date.now()<END-120000;
+
+const sleep=ms=>new Promise(r=>setTimeout(r,
+ Math.max(0,Math.min(ms,END-Date.now()-120000))
+));
+
+async function http(url,options={},timeout=20000){
+ let r;
+ try{
+  r=await fetch(url,{
+   ...options,
+   redirect:'error',
+   signal:AbortSignal.timeout(timeout)
+  });
+ }catch{
+  throw Error('NETWORK_ERROR');
+ }
+
+ if(!r.ok){
+  const e=Error('HTTP_'+r.status);
+  e.status=r.status;
+  try{
+   const j=await r.json();
+   console.log('API ERROR CODES:',
+    j.errors?.map(x=>x.code??'UNKNOWN'));
+  }catch{}
+  throw e;
+ }
+
+ return r.json();
+}
+
+async function cf(path,method='GET',body,token=mainToken){
+ const j=await http(API+path,{
+  method,
+  headers:{
+   Authorization:'Bearer '+token,
+   'Content-Type':'application/json'
+  },
+  ...(body===undefined?{}:{body:JSON.stringify(body)})
+ });
+
+ assert(j.success,'CLOUDFLARE_API_FAILED');
+ return j.result;
+}
+
+async function health(expected){
+ const h=await http(SITE+'/api/health');
+
+ assert(
+  h.ok===true&&
+  h.release==='trc20-hd-v2'&&
+  h.scannerCatchupHops===3&&
+  h.scannerTurboBuild==='turbo-v1'&&
+  h.financialScanner===true&&
+  h.hdV2Configured===true&&
+  h.publicDeposits===false&&
+  h.manualDeposits===false&&
+  typeof h.workerVersion==='string',
+  'UNSAFE_DEPLOYMENT'
+ );
+
+ if(expected)assert.equal(h.workerVersion,expected,
+ 'WORKER_VERSION_CHANGED');
+
+ assert(Math.abs(Date.now()-Date.parse(h.time))<120000,
+ 'INVALID_SERVER_TIME');
+
+ return h;
+}
+
+async function quota(){
+ const d=new Date().toISOString().slice(0,10);
+ const query=`{viewer{
+ accounts(filter:{accountTag:"${account}"}){
+ d1AnalyticsAdaptiveGroups(limit:10000,
+ filter:{date_geq:"${d}",date_leq:"${d}"}){
+ sum{rowsRead rowsWritten}
+ }}}}`;
+
+ const j=await http(API+'/graphql',{
+  method:'POST',
+  headers:{
+   Authorization:'Bearer '+analyticsToken,
+   'Content-Type':'application/json'
+  },
+  body:JSON.stringify({query})
+ });
+
+ const rows=j.data?.viewer?.accounts?.[0]
+ ?.d1AnalyticsAdaptiveGroups;
+
+ assert(!j.errors?.length&&Array.isArray(rows),
+  'ANALYTICS_FAILED');
+
+ if(!rows.length)return false;
+
+ let read=0,write=0;
+
+ for(const x of rows){
+  assert(Number.isFinite(x.sum?.rowsRead));
+  assert(Number.isFinite(x.sum?.rowsWritten));
+  read+=x.sum.rowsRead;
+  write+=x.sum.rowsWritten;
+ }
+
+ console.log('D1 READ:',read,'WRITE:',write);
+
+ if(read>=4000000||write>=80000){
+  console.log('QUOTA PAUSE');
+  return false;
+ }
+
+ quotaTime=Date.now();
+ return true;
+}
+
+async function status(){
+ await health(version);
+
+ const rows=await cf(
+  root+'/d1/database/'+db+'/query',
+  'POST',{
+   sql:"SELECT last_block FROM blockchain_scan_cursors WHERE network='TRC20'"
+  }
+ );
+
+ assert(rows[0]?.success,'D1_QUERY_FAILED');
+
+ const scanner=rows[0]?.results?.[0]?.last_block;
+ const t=process.env.CHAINSTACK_TRON_TOKEN;
+
+ const block=t
+ ?await http(
+ 'https://tron-mainnet.core.chainstack.com/walletsolidity/getnowblock',
+ {method:'POST',
+  headers:{
+   'Content-Type':'application/json',
+   'x-token':t
+  },body:'{}'})
+ :await http(
+ 'https://api.trongrid.io/walletsolidity/getnowblock'
+ );
+
+ const raw=block.block_header?.raw_data;
+ const network=raw?.number;
+
+ assert(
+  Number.isSafeInteger(scanner)&&
+  Number.isSafeInteger(network)&&
+  network>=scanner&&
+  Number.isFinite(raw.timestamp)&&
+  Date.now()-raw.timestamp<180000&&
+  raw.timestamp<=Date.now()+30000,
+  'INVALID_NETWORK_HEIGHT'
+ );
+
+ const lag=network-scanner;
+ const now=Date.now();
+
+ if(!initial)initial={lag,time:now};
+
+ const minutes=(now-initial.time)/60000;
+ const rate=minutes>0?(initial.lag-lag)/minutes:0;
+
+ console.log('===== LIVE =====');
+ console.log('SCANNER:',scanner,'NETWORK:',network);
+ console.log('LAG:',lag,'TURBO TOTAL:',total);
+ console.log('CALLS:',calls+'/1240');
+
+ if(minutes>=2&&rate>0){
+  console.log('LAG REDUCTION/MIN:',rate.toFixed(2));
+  console.log('ETA HOURS:',
+   (Math.max(0,lag-40)/rate/60).toFixed(2));
+ }
+
+ statusTime=now;
+ return lag;
+}
+
+async function renew(){
+ await health(version);
+
+ const previous=version;
+ secret=randomBytes(32).toString('hex');
+ expiry=Math.min(Date.now()+17100000,END);
+
+ const binding=(name,text)=>({
+  name,
+  type:'secret_text',
+  text:String(text)
+ });
+
+ try{
+  await cf(
+   root+'/workers/scripts/crypto-wallet/secrets-bulk',
+   'PATCH',{
+    secrets:{
+     VELTRIX_CATCHUP_SECRET:
+      binding('VELTRIX_CATCHUP_SECRET',secret),
+     VELTRIX_CATCHUP_UNTIL:
+      binding('VELTRIX_CATCHUP_UNTIL',expiry)
+    }
+   },workerToken
+  );
+ }catch(e){
+  throw Error('SECRET_UPDATE_STOP_'+(e.status||'UNCONFIRMED'));
+ }
+
+ for(let i=0;i<18&&running();i++){
+  await sleep(10000);
+  let h;
+  try{h=await health()}catch(e){
+   if(e.code==='ERR_ASSERTION')throw e;
+   continue;
+  }
+  if(h.workerVersion!==previous){
+   version=h.workerVersion;
+   console.log('WAITING FOR SECRET PROPAGATION');
+   authGrace=Date.now()+120000;
+   await sleep(30000);
+   await health(version);
+   return;
+  }
+ }
+
+ throw Error('SECRET_VERSION_UNCONFIRMED');
+}
+
+async function run(){
+ assert(mainToken,'MAIN_TOKEN_MISSING');
+
+ for(const t of [analyticsToken,workerToken])
+  assert(/^[A-Za-z0-9_-]{30,200}$/.test(t||''),
+   'TOKEN_FORMAT_INVALID');
+
+ assert(running(),'DEADLINE_REACHED');
+
+ const git=(...args)=>execFileSync('git',args,{
+  encoding:'utf8'
+ });
+
+ assert(git('diff','--name-only','0283422','HEAD','--','cloudflare','wrangler.jsonc').trim()==='',
+ 'SOURCE_CHANGED');
+
+ const s=git('show','HEAD:cloudflare/tron-sync.js');
+ const c=git('show','HEAD:cloudflare/tron-cursor.js');
+ const t=git('show','HEAD:cloudflare/tron-catchup.js');
+ const w=git('show','HEAD:wrangler.jsonc');
+
+ assert(
+  s.includes('acquireTronLock')&&
+  s.includes('releaseTronLock')&&
+  s.includes('BLOCK_CONTINUITY_ERROR')&&
+  c.includes('CURSOR_CONFLICT')&&
+  c.includes('blockchain_scan_locks')&&
+  t.includes('await scan(env,18)')&&
+  t.includes('VELTRIX_CATCHUP_UNTIL')&&
+  t.includes('VELTRIX_DEPOSITS_PAUSED')&&
+  w.includes('"VELTRIX_DEPOSITS_ENABLED": "false"')&&
+  w.includes('"VELTRIX_PUBLIC_DEPOSITS_READY": "false"')&&
+  w.includes('"VELTRIX_MANUAL_DEPOSITS_ENABLED": "false"')&&
+  w.includes('"VELTRIX_DEPOSITS_PAUSED": "true"'),
+ 'SOURCE_GUARD_FAILED');
+
+ version=(await health()).workerVersion;
+
+ const a=await cf('/accounts');
+ assert(a.length===1,'ACCOUNT_MISMATCH');
+
+ account=a[0].id;
+ root='/accounts/'+account;
+
+ const databases=await cf(
+  root+'/d1/database?name=crypto-wallet-db'
+ );
+
+ db=databases.find(x=>x.name==='crypto-wallet-db')?.uuid;
+ assert(db,'D1_NOT_FOUND');
+
+ await cf(
+  root+'/workers/scripts/crypto-wallet/secrets',
+  'GET',undefined,workerToken
+ );
+
+ console.log('PASS: WORKER TOKEN');
+ console.log('PASS: SOURCE AND DATABASE');
+
+ while(running()&&calls<1240){
+  try{
+   if(Date.now()-quotaTime>=300000){
+    if(!await quota()){
+     await sleep(300000);
+     continue;
+    }
+   }
+
+   if(Date.now()-statusTime>=60000){
+    if(await status()<=40){
+     console.log('===== CATCHUP TARGET REACHED =====');
+     return;
+    }
+   }
+
+   if(!running())break;
+   if(Date.now()+120000>=expiry)await renew();
+   if(!running())break;
+
+   calls++;
+
+   const r=await http(
+    SITE+'/api/internal/tron-catchup',
+    {method:'POST',
+     headers:{
+      Authorization:'Bearer '+secret,
+      'Content-Type':'application/json'
+     },body:'{}'},
+    90000
+   );
+
+   assert(r.ok===true,'TURBO_RESPONSE_INVALID');
+
+   if(calls===1)
+    console.log('===== TURBO AUTHENTICATED =====');
+
+   if(r.busy){
+    errors=0;
+    console.log('BUSY - SAFE WAIT');
+    await sleep(10000);
+    continue;
+   }
+
+   assert(
+    Number.isInteger(r.blocks)&&
+    r.blocks>=0&&r.blocks<=18,
+    'BLOCK_COUNT_INVALID'
+   );
+
+   total+=r.blocks;
+   errors=0;
+
+   console.log(
+    'BLOCKS:',r.blocks,
+    'TOTAL:',total,
+    'HEIGHT:',r.lastBlock
+   );
+
+   if(r.more===false||r.blocks===0){
+    if(await status()<=40){
+     console.log('===== CATCHUP TARGET REACHED =====');
+     return;
+    }
+    await sleep(10000);
+   }else{
+    await sleep(1500);
+   }
+
+  }catch(e){
+   if(e.status===404&&Date.now()<authGrace&&running()){
+    await health(version);
+    console.log('WAITING FOR TURBO AUTHENTICATION');
+    await sleep(10000);
+    continue;
+   }
+   if(
+    e.code==='ERR_ASSERTION'||
+    [401,403,404,409,429].includes(e.status)||
+    /SECRET|QUOTA|ANALYTICS|D1_QUERY/.test(e.message)
+   )throw e;
+
+   if(++errors>=8)
+    throw Error('REPEATED_NETWORK_ERRORS');
+
+   statusTime=0;
+
+   const wait=Math.min(120,errors*30);
+   console.log('NETWORK RETRY:',wait,'SEC');
+
+   await sleep(wait*1000);
+  }
+ }
+
+ console.log('SAFE STOP: DEADLINE OR CALL LIMIT');
+ console.log('TOTAL TURBO BLOCKS:',total);
+ console.log('FULL SYNC NOT VERIFIED');
+}
+
+run().catch(e=>{
+ console.log('SAFE STOP:',e.message);
+ process.exitCode=1;
+}).finally(()=>{
+ secret='';
+ console.log('PUBLIC DEPOSITS REMAIN CLOSED');
+});
