@@ -1,4 +1,6 @@
 import {syncTronDeposits} from './tron-sync.js';
+import {touchCatchupLease} from './tron-catchup-lease.js';
+import {classifyScanError,validCatchupLimit} from './tron-catchup-policy.js';
 
 const reply=(data,status=200)=>Response.json(data,{
  status,
@@ -107,7 +109,13 @@ export async function handleTronCatchup(
 
  try{
 
-  const r=await scan(env,18);
+  let body;
+  try { body=await req.json(); } catch { return reply({ok:false},400); }
+  const limit=body?.limit??18;
+  if(!validCatchupLimit(limit))return reply({ok:false},400);
+
+  await touchCatchupLease(env.DB);
+  const r=await scan(env,limit);
 
   return reply({
    ok:true,
@@ -115,7 +123,12 @@ export async function handleTronCatchup(
    lastBlock:r.lastBlock||null,
    more:r.more===true,
    busy:r.skipped===true,
-   elapsedMs:r.elapsedMs||0
+   elapsedMs:r.elapsedMs||0,
+   retryAfterMs:r.retryAfterMs||0,
+   retryable:r.retryable===true,
+   reason:r.retryable?r.reason:undefined,
+   budgetStopped:r.budgetStopped===true,
+   timeStopped:r.timeStopped===true
   });
 
  }catch(error){
@@ -125,6 +138,7 @@ export async function handleTronCatchup(
    error?.message||'UNKNOWN'
   );
 
-  return reply({ok:false},503);
+  const reason=classifyScanError(error);
+  return reply({ok:false,reason,retryable:reason!=='SCANNER_FAILED'},503);
  }
 }

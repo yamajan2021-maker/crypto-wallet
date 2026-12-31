@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+import {CALL_LIMIT,MIN_BATCH,busyDelay,adjustBatch,progressStalled} from './tron-runner-policy.mjs';
 
 const API='https://api.cloudflare.com/client/v4';
 const SITE='https://veltrixwallet.net';
@@ -15,6 +16,7 @@ let root,account,db,secret='';
 let expiry=0,calls=0,total=0,errors=0,authGrace=0;
 let quotaTime=0,statusTime=0,initial=null;
 let stop=false;
+let batch=MIN_BATCH,busyCalls=0,progressSample=null;
 
 process.on('SIGINT',()=>stop=true);
 process.on('SIGTERM',()=>stop=true);
@@ -44,11 +46,13 @@ async function http(url,options={},timeout=20000){
    const j=await r.json();
    console.log('API ERROR CODES:',
     j.errors?.map(x=>x.code??'UNKNOWN'));
+   e.retryable=j.retryable===true;
+   e.reason=typeof j.reason==='string'?j.reason:undefined;
   }catch{}
   throw e;
  }
 
- return r.json();
+ try{return await r.json();}catch{throw Error('INVALID_HTTP_RESPONSE');}
 }
 
 async function cf(path,method='GET',body,token=mainToken){
@@ -72,7 +76,7 @@ async function health(expected){
   h.ok===true&&
   h.release==='trc20-hd-v2'&&
   h.scannerCatchupHops===3&&
-  h.scannerTurboBuild==='turbo-v1'&&
+  h.scannerTurboBuild==='turbo-v2'&&
   h.financialScanner===true&&
   h.hdV2Configured===true&&
   h.publicDeposits===false&&
@@ -187,7 +191,10 @@ async function status(){
  console.log('===== LIVE =====');
  console.log('SCANNER:',scanner,'NETWORK:',network);
  console.log('LAG:',lag,'TURBO TOTAL:',total);
- console.log('CALLS:',calls+'/1240');
+ console.log('CALLS:',calls+'/'+CALL_LIMIT,'BUSY:',busyCalls,'BATCH:',batch);
+ const progress=progressStalled(progressSample,lag,now);
+ progressSample=progress.sample;
+ assert(!progress.stalled,'NO_NET_PROGRESS_20_MINUTES');
 
  if(minutes>=2&&rate>0){
   console.log('LAG REDUCTION/MIN:',rate.toFixed(2));
@@ -261,7 +268,10 @@ async function run(){
   encoding:'utf8'
  });
 
- assert(git('diff','--name-only','0283422','HEAD','--','cloudflare','wrangler.jsonc').trim()==='',
+ const approved=process.env.VELTRIX_SCANNER_APPROVED_SHA;
+ assert(/^[a-f0-9]{40}$/.test(approved||''),'APPROVED_SHA_REQUIRED');
+ assert(git('rev-parse','HEAD').trim()===approved,'UNAPPROVED_HEAD');
+ assert(git('diff','--name-only',approved,'HEAD','--','cloudflare','wrangler.jsonc').trim()==='',
  'SOURCE_CHANGED');
 
  const s=git('show','HEAD:cloudflare/tron-sync.js');
@@ -275,7 +285,7 @@ async function run(){
   s.includes('BLOCK_CONTINUITY_ERROR')&&
   c.includes('CURSOR_CONFLICT')&&
   c.includes('blockchain_scan_locks')&&
-  t.includes('await scan(env,18)')&&
+  t.includes('await scan(env,limit)')&&
   t.includes('VELTRIX_CATCHUP_UNTIL')&&
   t.includes('VELTRIX_DEPOSITS_PAUSED')&&
   w.includes('"VELTRIX_DEPOSITS_ENABLED": "false"')&&
@@ -284,7 +294,9 @@ async function run(){
   w.includes('"VELTRIX_DEPOSITS_PAUSED": "true"'),
  'SOURCE_GUARD_FAILED');
 
- version=(await health()).workerVersion;
+ const expected=process.env.VELTRIX_EXPECTED_WORKER_VERSION;
+ assert(typeof expected==='string'&&expected.length>0,'EXPECTED_WORKER_VERSION_REQUIRED');
+ version=(await health(expected)).workerVersion;
 
  const a=await cf('/accounts');
  assert(a.length===1,'ACCOUNT_MISMATCH');
@@ -307,7 +319,7 @@ async function run(){
  console.log('PASS: WORKER TOKEN');
  console.log('PASS: SOURCE AND DATABASE');
 
- while(running()&&calls<1240){
+ while(running()&&calls<CALL_LIMIT){
   try{
    if(Date.now()-quotaTime>=300000){
     if(!await quota()){
@@ -335,7 +347,7 @@ async function run(){
      headers:{
       Authorization:'Bearer '+secret,
       'Content-Type':'application/json'
-     },body:'{}'},
+     },body:JSON.stringify({limit:batch})},
     90000
    );
 
@@ -345,19 +357,21 @@ async function run(){
     console.log('===== TURBO AUTHENTICATED =====');
 
    if(r.busy){
-    errors=0;
-    console.log('BUSY - SAFE WAIT');
-    await sleep(10000);
+    busyCalls++;
+    const delay=busyDelay(r.retryAfterMs);
+    console.log('BUSY - SAFE WAIT',delay,'MS');
+    await sleep(delay);
     continue;
    }
 
    assert(
     Number.isInteger(r.blocks)&&
-    r.blocks>=0&&r.blocks<=18,
+    r.blocks>=0&&r.blocks<=batch,
     'BLOCK_COUNT_INVALID'
    );
 
    total+=r.blocks;
+   batch=adjustBatch(batch,r);
    errors=0;
 
    console.log(
@@ -366,7 +380,10 @@ async function run(){
     'HEIGHT:',r.lastBlock
    );
 
-   if(r.more===false||r.blocks===0){
+   if(r.retryable){
+    console.log('PARTIAL PROGRESS; RETRYABLE:',r.reason);
+    await sleep(5000);
+   }else if(r.more===false||r.blocks===0){
     if(await status()<=40){
      console.log('===== CATCHUP TARGET REACHED =====');
      return;
@@ -383,6 +400,7 @@ async function run(){
     await sleep(10000);
     continue;
    }
+   if(e.status===503 && e.reason==='SCANNER_FAILED')throw e;
    if(
     e.code==='ERR_ASSERTION'||
     [401,403,404,409,429].includes(e.status)||
@@ -392,10 +410,11 @@ async function run(){
    if(++errors>=8)
     throw Error('REPEATED_NETWORK_ERRORS');
 
+   batch=adjustBatch(batch,{retryable:true});
    statusTime=0;
 
    const wait=Math.min(120,errors*30);
-   console.log('NETWORK RETRY:',wait,'SEC');
+   console.log('REQUEST RETRY:',e.status?'HTTP_'+e.status:e.message,wait,'SEC');
 
    await sleep(wait*1000);
   }
@@ -404,6 +423,7 @@ async function run(){
  console.log('SAFE STOP: DEADLINE OR CALL LIMIT');
  console.log('TOTAL TURBO BLOCKS:',total);
  console.log('FULL SYNC NOT VERIFIED');
+ process.exitCode=2;
 }
 
 run().catch(e=>{
@@ -411,5 +431,5 @@ run().catch(e=>{
  process.exitCode=1;
 }).finally(()=>{
  secret='';
- console.log('PUBLIC DEPOSITS REMAIN CLOSED');
+ console.log('NO PUBLIC DEPOSIT ACTIVATION REQUESTED');
 });

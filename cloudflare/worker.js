@@ -2,6 +2,7 @@ import {beginMission,finishMission,readMissionRun,safeMissionLink,missionDuratio
 import {runStabilityCheck} from './veltrix-stability.js';
 import {syncTronDeposits} from './tron-sync.js';
 import {handleTronCatchup} from './tron-catchup.js';
+import {catchupDriverActive} from './tron-catchup-lease.js';
 import {toUnits} from './money.js';
 import {reserveApprovedWithdrawal} from './payout-outbox.js';
 // VELTRIX_REGISTRATION_UNITS
@@ -507,7 +508,7 @@ async function handleApi(req, env, ctx) {
   if (method === 'GET' && path === '/api/health') {
     return json({
       ok:true,service:'crypto-wallet-api',time:now(),
-      release:'trc20-hd-v2',siteRevision:'wallet-ui-r2',scannerCatchupHops:3,scannerTurboBuild:'turbo-v1',
+      release:'trc20-hd-v2',siteRevision:'wallet-ui-r2',scannerCatchupHops:3,scannerTurboBuild:'turbo-v2',
       hdV2Configured: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(env.VELTRIX_TRON_XPUB_V2||'').trim()))),b=>b.toString(16).padStart(2,'0')).join('') === 'fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919',
       workerVersion:env.VELTRIX_VERSION_METADATA?.id||null,
       publicDeposits:env.VELTRIX_DEPOSITS_ENABLED==='true'&&env.VELTRIX_PUBLIC_DEPOSITS_READY==='true',
@@ -2306,6 +2307,7 @@ export default {
         continue;
       }
 
+      if(await catchupDriverActive(env)){ message.ack(); continue; }
       const result=await syncTronDeposits(env,dry ? 10 : 18);
 
       // VELTRIX_BOUNDED_BUSY_RECOVERY
@@ -2357,6 +2359,7 @@ export default {
 
     if(!dry&&!financial)return;
 
+    if(await catchupDriverActive(env))return;
     const result=await syncTronDeposits(env,dry ? 20 : 18);
 
     console.log(

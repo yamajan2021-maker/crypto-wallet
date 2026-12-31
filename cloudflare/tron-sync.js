@@ -11,6 +11,7 @@ import {getConfirmedHeight,TRON_REQUEST_BUDGET} from './tron-provider.js';
 import {scanBlock} from './tron-scanner.js';
 import {getCursor,advanceCursor} from './tron-cursor.js';
 import {creditConfirmedTransfer} from './chain-credit.js';
+import {RETRYABLE_SCAN_REASONS} from './tron-catchup-policy.js';
 
 export async function syncTronDeposits(env,limit=5){
  env=Object.assign(Object.create(env),{
@@ -41,12 +42,15 @@ export async function syncTronDeposits(env,limit=5){
   const budget=createScannerBudget(rawDB,44);
   const DB=budget.DB;
 
- const lockTTL=dryRun?90000:120000;
+ const lockTTL=dryRun?90000:75000;
     const started=Date.now();
     const owner=await acquireTronLock(DB,lockTTL);
 
  if(!owner){
-  return {enabled:true,skipped:true,reason:'SCANNER_BUSY'};
+  const lock=await rawDB.prepare("SELECT expires_at FROM blockchain_scan_locks WHERE network='TRC20'").first();
+  const remaining=Number(lock?.expires_at)-Date.now();
+  const retryAfterMs=Number.isFinite(remaining)?Math.max(5000,Math.min(30000,remaining)):5000;
+  return {enabled:true,skipped:true,reason:'SCANNER_BUSY',retryAfterMs};
  }
 
  try{
@@ -84,7 +88,7 @@ export async function syncTronDeposits(env,limit=5){
  const retired=oldRows.results.length<=256?new Set(oldRows.results.map(r=>r.address)):null;
 
   async function renewIfNeeded(){
-   if(Date.now()-lastRenew>=(dryRun?20000:30000)){
+   if(Date.now()-lastRenew>=20000){
     await renewTronLock(DB,owner,lockTTL);
     lastRenew=Date.now();
    }
@@ -192,6 +196,10 @@ let block;
 
 
     }catch(error){
+      if(RETRYABLE_SCAN_REASONS.has(error.message) && stats.blocks>0){
+        stats.retryable=true;
+        stats.reason=error.message;
+      }else{
       if(![
    'SCANNER_DB_BUDGET_EXHAUSTED',
    'TRON_REQUEST_BUDGET_EXHAUSTED'
@@ -200,6 +208,7 @@ let block;
         throw error;
       }
       stats.budgetStopped=true;
+      }
     }
 
     stats.more=cursor.height<confirmed;

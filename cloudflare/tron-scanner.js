@@ -7,10 +7,12 @@ export async function scanBlock(env,height,previousHash=null){
   throw new Error('INVALID_BLOCK_HEIGHT');
  }
 
- const [block,receipts]=await Promise.all([
+ const results=await Promise.allSettled([
   tronRequest(env,'getblockbynum',{num:height}),
   tronRequest(env,'gettransactioninfobyblocknum',{num:height})
  ]);
+ for(const result of results)if(result.status==='rejected')throw result.reason;
+ const [block,receipts]=results.map(result=>result.value);
 
  const header=block.block_header?.raw_data;
  const hash=String(block.blockID||'').toLowerCase();

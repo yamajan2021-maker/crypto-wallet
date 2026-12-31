@@ -43,6 +43,7 @@ export async function tronRequest(env, method, body = {}) {
   try {
    response = await fetch(API + '/' + method, {
     method: 'POST',
+    redirect: 'error',
     headers: {
      'Content-Type': 'application/json',
      'x-token': token
@@ -59,7 +60,12 @@ export async function tronRequest(env, method, body = {}) {
   }
 
   if (response.ok) {
-   return await response.json();
+   try { return await response.json(); }
+   catch {
+    if(attempt===attempts-1)throw Error('TRON_RESPONSE_INVALID');
+    await sleep(1000+Math.floor(Math.random()*500));
+    continue;
+   }
   }
 
   if (response.status === 429 ||
