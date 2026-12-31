@@ -193,3 +193,30 @@ test('mock confirmed USDT credit is exactly-once when cursor is replayed',async 
  assert.equal(db.prepare("SELECT count(*) n FROM ledger").get().n,1);
  assert.equal(db.prepare("SELECT count(*) n FROM blockchain_deposits").get().n,1);
 });
+
+test('provider works with pre-2026-12-22 Worker redirect compatibility',async t=>{
+ const {env}=fixture();env[TRON_REQUEST_BUDGET]={used:0};
+ const old=globalThis.fetch;t.after(()=>{globalThis.fetch=old});
+ globalThis.fetch=async(url,options)=>{
+  if(options.redirect==='error')throw new TypeError('unsupported redirect mode');
+  assert.equal(options.redirect,'manual');
+  assert.equal(options.headers['x-token'],'fake-local-token');
+  return Response.json({ok:true});
+ };
+ assert.deepEqual(await tronRequest(env,'getnowblock'),{ok:true});
+ assert.equal(env[TRON_REQUEST_BUDGET].used,1);
+});
+test('provider rejects redirect without forwarding credentials or following it',async t=>{
+ const {env}=fixture();env[TRON_REQUEST_BUDGET]={used:0};
+ const old=globalThis.fetch;t.after(()=>{globalThis.fetch=old});
+ let calls=0;
+ globalThis.fetch=async(url,options)=>{
+  calls++;
+  assert.equal(options.redirect,'manual');
+  assert.match(url,/^https:\/\/tron-mainnet\.core\.chainstack\.com\//);
+  return new Response(null,{status:307,headers:{Location:'https://other.invalid/'}});
+ };
+ await assert.rejects(tronRequest(env,'getnowblock'),/TRON_REDIRECT_BLOCKED/);
+ assert.equal(calls,1);
+ assert.equal(env[TRON_REQUEST_BUDGET].used,1);
+});
