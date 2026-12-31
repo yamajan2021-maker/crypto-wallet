@@ -10,13 +10,22 @@ async function get(url, options = {}) {
     headers['TRON-PRO-API-KEY'] = process.env.TRONGRID_API_KEY;
   }
 
-  const response = await fetch(url, { ...options, headers });
+  // No credentials in error messages, no redirect, and bound every network call.
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options, headers, redirect: 'error', signal: AbortSignal.timeout(15000)
+    });
+  } catch (error) {
+    const code = String(error?.cause?.code || error?.name || 'NETWORK');
+    throw new Error('TRON_NETWORK_' + (/^[A-Z0-9_]{1,50}$/i.test(code) ? code : 'UNKNOWN'));
+  }
   if (!response.ok) throw new Error('TRON HTTP ' + response.status);
   return response.json();
 }
 
 async function scan(db) {
-  if (running) return [];
+  if (process.env.VELTRIX_LOCAL_SCANNER_ENABLED !== 'true' || running) return [];
   running = true;
   const credited = [];
 

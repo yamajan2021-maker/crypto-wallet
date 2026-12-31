@@ -1947,8 +1947,14 @@ async function runTronDepositScan() {
     tronScanBusy = false;
   }
 }
-runTronDepositScan();
-setInterval(runTronDepositScan, 60000);
+// The Cloudflare scanner is the authoritative cloud deposit scanner.
+// The legacy local SQLite scanner is opt-in; starting Express alone must not scan or credit.
+if (process.env.VELTRIX_LOCAL_SCANNER_ENABLED === 'true') {
+  runTronDepositScan();
+  setInterval(runTronDepositScan, 60000);
+} else {
+  console.log('Local TRON scanner disabled (Cloudflare scanner is independent).');
+}
 
 app.listen(PORT, HOST, () => {
   console.log(`CRYPTO WALLET API running at http://${HOST}:${PORT}`);

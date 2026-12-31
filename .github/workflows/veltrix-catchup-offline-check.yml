@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '24'
       - name: Offline scanner regression tests
-        run: node --test tests/tron-catchup-offline.mjs
+        run: node --test tests/tron-catchup-offline.mjs tests/tron-local-scanner-offline.cjs
       - name: Install build dependencies
         run: npm ci --no-audit --no-fund
       - name: Frontend build
