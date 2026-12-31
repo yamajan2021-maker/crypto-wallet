@@ -43,7 +43,8 @@ export async function tronRequest(env, method, body = {}) {
   try {
    response = await fetch(API + '/' + method, {
     method: 'POST',
-    redirect: 'error',
+    // Compatible with older Workers runtimes; never forward the token on redirects.
+    redirect: 'manual',
     headers: {
      'Content-Type': 'application/json',
      'x-token': token
@@ -57,6 +58,11 @@ export async function tronRequest(env, method, body = {}) {
    }
    await sleep(1000 * 2 ** attempt);
    continue;
+  }
+
+  // A manual redirect exposes only the status on Workers. Reject all redirects.
+  if (response.status >= 300 && response.status < 400) {
+   throw new Error('TRON_REDIRECT_BLOCKED');
   }
 
   if (response.ok) {
