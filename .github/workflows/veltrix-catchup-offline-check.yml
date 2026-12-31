@@ -30,5 +30,12 @@ jobs:
         run: |
           npx --no-install esbuild cloudflare/worker.js --bundle --platform=browser --format=esm --external:node:* --outfile=/tmp/veltrix-test-worker.mjs
           node --check /tmp/veltrix-test-worker.mjs
+      - name: Existing financial and site regression suites
+        run: |
+          mkdir -p backups
+          for t in financial-integration payout-outbox payout-proof hd-v2 final-site-readiness pilot-stability; do
+            echo "VALIDATING: $t"
+            node "tests/$t.mjs"
+          done
       - name: Report
         run: echo "OFFLINE VALIDATION PASSED - NO DEPLOYMENT OR FINANCIAL OPERATIONS"
