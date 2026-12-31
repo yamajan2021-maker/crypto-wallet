@@ -1,0 +1,34 @@
+name: VELTRIX Offline Catchup Candidate
+
+on:
+  push:
+    branches:
+      - veltrix-trc20-offline-candidate
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-validation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Offline scanner regression tests
+        run: node --test tests/tron-catchup-offline.mjs
+      - name: Install build dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Frontend build
+        run: npm run build
+      - name: Bundle Worker for validation only
+        run: |
+          npx --no-install esbuild cloudflare/worker.js --bundle --platform=browser --format=esm --external:node:* --outfile=/tmp/veltrix-test-worker.mjs
+          node --check /tmp/veltrix-test-worker.mjs
+      - name: Report
+        run: echo "OFFLINE VALIDATION PASSED - NO DEPLOYMENT OR FINANCIAL OPERATIONS"
