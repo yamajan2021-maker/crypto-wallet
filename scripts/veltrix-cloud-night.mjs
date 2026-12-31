@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 
 const API='https://api.cloudflare.com/client/v4';
 const SITE='https://veltrixwallet.net';
-const END=Math.min(Date.parse('2026-12-31T06:00:00+04:30'),Date.now()+350*60000);
+const END=Date.now()+350*60000;
 
 const mainToken=process.env.CLOUDFLARE_API_TOKEN;
 const analyticsToken=process.env.CLOUDFLARE_ANALYTICS_TOKEN;
