@@ -13,25 +13,7 @@ concurrency:
 jobs:
   catchup-one:
     runs-on: ubuntu-latest
-    timeout-minutes: 359
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - run: sleep 180
-      - run: node scripts/veltrix-cloud-night.mjs
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.VELTRIX_NIGHT_MAIN }}
-          CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.VELTRIX_NIGHT_ANALYTICS }}
-          CLOUDFLARE_WORKER_TOKEN: ${{ secrets.VELTRIX_NIGHT_WORKER }}
-
-  catchup-two:
-    needs: catchup-one
-    runs-on: ubuntu-latest
-    timeout-minutes: 359
+    timeout-minutes: 125
     steps:
       - uses: actions/checkout@v4
         with:
