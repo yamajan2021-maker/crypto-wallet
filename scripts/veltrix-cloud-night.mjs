@@ -7,7 +7,25 @@ const SITE='https://veltrixwallet.net';
 const END=Date.now()+120*60000;
 const EXPECTED_DEPLOYMENT=process.env.EXPECTED_WORKER_VERSION;
 assert(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(EXPECTED_DEPLOYMENT||''),'EXPECTED_VERSION_REQUIRED');
-let batch=18,streak=0;
+let batch=18,streak=0,highWater=null,probe=false;
+function progress(height){
+ assert(Number.isSafeInteger(height)&&height>0,'INVALID_CURSOR');
+ if(highWater!==null){
+  assert(height>=highWater,'CURSOR_REGRESSION');
+  if(height>highWater)errors=0;
+ }
+ highWater=height;
+}
+function recover(e){
+ if(e.fatal || !(e.transport || e.transient || [408,502,504,522,524].includes(e.status)))throw e;
+ if(++errors>=8)throw Error('NO_CONFIRMED_PROGRESS');
+ streak=0;
+ if(e.stage==='CATCHUP'){
+  probe=true;
+  batch=1;
+ }
+ return Math.min(120,(e.transient?5:15)*2**(errors-1));
+}
 const samples=[];
 const targetPerMinute=90;
 let windowRate=0;
@@ -54,6 +72,9 @@ const sleep=ms=>new Promise(r=>setTimeout(r,
 ));
 
 async function http(url,options={},timeout=20000){
+ const stage=url===SITE+'/api/internal/tron-catchup'?'CATCHUP':
+  url===SITE+'/api/health'?'HEALTH':url.endsWith('/query')?'D1':
+  url.endsWith('/graphql')?'QUOTA':url.includes('getnowblock')?'TRON':'CLOUDFLARE';
  let r;
  try{
   r=await fetch(url,{
@@ -61,18 +82,24 @@ async function http(url,options={},timeout=20000){
    redirect:'error',
    signal:AbortSignal.timeout(timeout)
   });
- }catch{
-  throw Error('NETWORK_ERROR');
+ }catch(err){
+  const code=err?.cause?.code;
+  const kind=err?.name==='TimeoutError'?'TIMEOUT':
+   ['ECONNRESET','ETIMEDOUT','EAI_AGAIN','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT'].includes(code)?code:'FETCH_FAILED';
+  console.log('REQUEST FAILED',stage,kind);
+  throw Object.assign(Error(kind),{stage,transport:kind!=='FETCH_FAILED'});
  }
 
  if(!r.ok){
   const e=Error('HTTP_'+r.status);
   e.status=r.status;
+  e.stage=stage;
+  console.log('REQUEST FAILED',stage,r.status);
   try{
    const j=await r.json();
    if(url===SITE+'/api/internal/tron-catchup'&&r.status===503){
-    e.transient=j.retryable===true;
-    e.fatal=j.retryable===false;
+    e.transient=j.retryable===true && !/CONTINUITY|CONFLICT|INTEGRITY|SCANNER_FAILED/.test(String(j.reason));
+    e.fatal=!e.transient;
    }
    console.log('API ERROR CODES:',
     j.errors?.map(x=>x.code??'UNKNOWN'));
@@ -80,7 +107,7 @@ async function http(url,options={},timeout=20000){
   throw e;
  }
 
- return r.json();
+ try{return await r.json();}catch{throw Error('INVALID_RESPONSE_'+stage);}
 }
 
 async function cf(path,method='GET',body,token=mainToken){
@@ -209,6 +236,7 @@ async function status(){
   'INVALID_NETWORK_HEIGHT'
  );
 
+ progress(scanner);
  const lag=network-scanner;
  const now=Date.now();
 
@@ -381,7 +409,7 @@ async function run(){
    }
 
    if(!running())break;
-   if(!expiry){await renew();statusTime=0;continue;}
+   if(!expiry){try{await renew();}catch{throw Error('SECRET_RENEWAL_UNCONFIRMED');}statusTime=0;continue;}
    if(Date.now()+120000>=expiry)break;
    if(!running())break;
 
@@ -417,8 +445,10 @@ async function run(){
    );
 
    total+=r.blocks;
-   if(r.blocks>0)errors=0;
-   adjustBatch(r);
+   if(r.blocks>0)progress(r.lastBlock);
+   if(probe){
+    if(r.blocks>0&&!r.retryable){batch=3;probe=false;}
+   }else adjustBatch(r);
    console.log('NEXT LIMIT:',batch,'ELAPSED MS:',Number(r.elapsedMs)||0);
 
    console.log(
@@ -438,7 +468,7 @@ async function run(){
    }
 
   }catch(e){
-   if(e.status===404&&Date.now()<authGrace&&running()){
+   if(e.stage==='CATCHUP'&&e.status===404&&Date.now()<authGrace&&running()){
     await health(version);
     console.log('WAITING FOR TURBO AUTHENTICATION');
     await sleep(10000);
@@ -450,13 +480,9 @@ async function run(){
     /SECRET|QUOTA|ANALYTICS|D1_QUERY/.test(e.message)
    )throw e;
 
-   if(++errors>=8)
-    throw Error('REPEATED_NETWORK_ERRORS');
-
+   const wait=recover(e);
    statusTime=0;
-
-   adapt(true);
-   const wait=e.transient?Math.min(120,5*2**(errors-1)):Math.min(120,errors*30);
+   console.log('RETRY STAGE:',e.stage,'NEXT LIMIT:',batch,'NO PROGRESS:',errors);
    console.log('NETWORK RETRY:',wait,'SEC');
 
    await sleep(wait*1000);
