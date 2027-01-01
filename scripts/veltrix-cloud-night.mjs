@@ -9,6 +9,22 @@ const EXPECTED_DEPLOYMENT=process.env.EXPECTED_WORKER_VERSION;
 assert(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(EXPECTED_DEPLOYMENT||''),'EXPECTED_VERSION_REQUIRED');
 let batch=18,streak=0;
 const samples=[];
+const targetPerMinute=90;
+let windowRate=0;
+function nextDelay(blocks,elapsed,rate){
+ // Only pace successful batches. Never override busy, quota or error waits.
+ if(rate<targetPerMinute)return 150;
+ return Math.max(150,Math.min(750,Math.round(blocks*60000/targetPerMinute-elapsed)));
+}
+function adjustBatch(r){
+ if(r.retryable){adapt(true);return;}
+ if(r.budgetStopped||r.timeStopped){
+  batch=Math.max(6,Math.min(batch,r.blocks||6));
+  streak=0;
+  return;
+ }
+ if(r.blocks===batch)adapt(false);
+}
 function adapt(partial){
  if(partial){batch=Math.max(6,Math.floor(batch/2));streak=0;}
  else if(++streak>=2){batch=Math.min(18,batch+2);streak=0;}
@@ -217,6 +233,8 @@ async function status(){
  while(samples.length>2&&samples[1].now<=now-300000)samples.shift();
  const first=samples[0], elapsed=(now-first.now)/60000;
  if(elapsed>=1){
+  windowRate=(scanner-first.scanner)/elapsed;
+  console.log('TARGET/MIN:',targetPerMinute,'WINDOW RATE:',windowRate.toFixed(2));
   console.log('WINDOW MIN:',elapsed.toFixed(2),'SPEED/MIN:',((scanner-first.scanner)/elapsed).toFixed(2),'NET/MIN:',((first.lag-lag)/elapsed).toFixed(2));
  }
  statusTime=now;
@@ -368,6 +386,7 @@ async function run(){
    if(!running())break;
 
    calls++;
+   const callStart=performance.now();
 
    const r=await http(
     SITE+'/api/internal/tron-catchup',
@@ -399,7 +418,7 @@ async function run(){
 
    total+=r.blocks;
    if(r.blocks>0)errors=0;
-   adapt(r.retryable===true||r.timeStopped===true||r.budgetStopped===true);
+   adjustBatch(r);
    console.log('NEXT LIMIT:',batch,'ELAPSED MS:',Number(r.elapsedMs)||0);
 
    console.log(
@@ -415,7 +434,7 @@ async function run(){
     }
     await sleep(10000);
    }else{
-    await sleep(r.retryable?5000:750);
+    await sleep(r.retryable?5000:nextDelay(r.blocks,performance.now()-callStart,windowRate));
    }
 
   }catch(e){
