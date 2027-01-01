@@ -16,15 +16,34 @@ function progress(height){
  }
  highWater=height;
 }
+let gatewayFailures=0,verifyAfter503=false;
+function classify503(e,body,header){
+ let data;
+ try{data=JSON.parse(body);}catch{}
+ const known=['TRON_CONNECTION_FAILED','TRON_RETRY_LIMIT','TRON_RESPONSE_INVALID'];
+ const temporary=data?.retryable===true && known.includes(data.reason) && !data.guard;
+ const gateway=data===undefined && (!body.trim() || /^\s*(?:<!doctype html|<html|service unavailable|upstream connect error|error code: 503)/i.test(body)) &&
+  !/continuity|conflict|integrity|scanner_failed|quota|forbidden|unauthorized|retryable|guard|exceeded|rate limit|error 1102/i.test(body);
+ const seconds=header==null?0:/^\d+$/.test(header)?Number(header):Math.ceil((Date.parse(header)-Date.now())/1000);
+ e.retryAfter=Number.isFinite(seconds)?Math.max(0,seconds):0;
+ e.gateway=gateway;
+ e.transient=temporary||gateway;
+ e.fatal=!e.transient||e.retryAfter>300;
+ console.log('CATCHUP 503',e.fatal?'STOP':gateway?'UNSTRUCTURED':'UPSTREAM', 'RETRY AFTER SEC',e.retryAfter);
+}
 function recover(e){
  if(e.fatal || !(e.transport || e.transient || [408,502,504,522,524].includes(e.status)))throw e;
+ if(e.status===503){
+  if(e.gateway&&++gatewayFailures>3)throw Error('UNRESOLVED_GATEWAY_503');
+  verifyAfter503=true;
+ }
  if(++errors>=8)throw Error('NO_CONFIRMED_PROGRESS');
  streak=0;
  if(e.stage==='CATCHUP'){
   probe=true;
   batch=1;
  }
- return Math.min(120,(e.transient?5:15)*2**(errors-1));
+ return Math.max(e.retryAfter||0,Math.min(120,(e.gateway?15:e.transient?5:15)*2**(errors-1)));
 }
 const samples=[];
 const targetPerMinute=90;
@@ -95,12 +114,13 @@ async function http(url,options={},timeout=20000){
   e.status=r.status;
   e.stage=stage;
   console.log('REQUEST FAILED',stage,r.status);
+  if(stage==='CATCHUP'&&r.status===503){
+   const body=await r.text().catch(()=>{throw Error('UNREADABLE_503');});
+   classify503(e,body,r.headers.get('retry-after'));
+   throw e;
+  }
   try{
    const j=await r.json();
-   if(url===SITE+'/api/internal/tron-catchup'&&r.status===503){
-    e.transient=j.retryable===true && !/CONTINUITY|CONFLICT|INTEGRITY|SCANNER_FAILED/.test(String(j.reason));
-    e.fatal=!e.transient;
-   }
    console.log('API ERROR CODES:',
     j.errors?.map(x=>x.code??'UNKNOWN'));
   }catch{}
@@ -401,6 +421,11 @@ async function run(){
     }
    }
 
+   if(verifyAfter503){
+    await liveGuards();
+    statusTime=0;
+    verifyAfter503=false;
+   }
    if(Date.now()-statusTime>=60000){
     if(await status()<=40){
      console.log('===== CATCHUP TARGET REACHED =====');
@@ -445,7 +470,7 @@ async function run(){
    );
 
    total+=r.blocks;
-   if(r.blocks>0)progress(r.lastBlock);
+   if(r.blocks>0){progress(r.lastBlock);gatewayFailures=0;}
    if(probe){
     if(r.blocks>0&&!r.retryable){batch=3;probe=false;}
    }else adjustBatch(r);
