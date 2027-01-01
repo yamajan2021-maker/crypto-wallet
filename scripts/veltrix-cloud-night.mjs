@@ -22,14 +22,20 @@ function classify503(e,body,header){
  try{data=JSON.parse(body);}catch{}
  const known=['TRON_CONNECTION_FAILED','TRON_RETRY_LIMIT','TRON_RESPONSE_INVALID'];
  const temporary=data?.retryable===true && known.includes(data.reason) && !data.guard;
- const gateway=data===undefined && (!body.trim() || /^\s*(?:<!doctype html|<html|service unavailable|upstream connect error|error code: 503)/i.test(body)) &&
+ const plainGateway=/^\s*(?:HTTP\/\d(?:\.\d)?\s+)?503\s+(?:Service Unavailable|Bad Gateway)\s*$/i.test(body);
+ const gateway=plainGateway || data===undefined && (!body.trim() || /^\s*(?:<!doctype html|<html|service unavailable|upstream connect error|error code: 503)/i.test(body)) &&
   !/continuity|conflict|integrity|scanner_failed|quota|forbidden|unauthorized|retryable|guard|exceeded|rate limit|error 1102/i.test(body);
  const seconds=header==null?0:/^\d+$/.test(header)?Number(header):Math.ceil((Date.parse(header)-Date.now())/1000);
  e.retryAfter=Number.isFinite(seconds)?Math.max(0,seconds):0;
+ const label=known.includes(data?.reason)?data.reason:
+  data?.guard?'GUARD':data?.reason==='SCANNER_FAILED'?'SCANNER_FAILED':
+  gateway?'GATEWAY':data?.ok===false&&!data.reason?'UNCLASSIFIED_WORKER':
+  data===undefined?'UNRECOGNIZED_TEXT':'UNRECOGNIZED_JSON';
+ console.log('503 CATEGORY:',label,'RETRYABLE FLAG:',data?.retryable===true);
  e.gateway=gateway;
  e.transient=temporary||gateway;
  e.fatal=!e.transient||e.retryAfter>300;
- console.log('CATCHUP 503',e.fatal?'STOP':gateway?'UNSTRUCTURED':'UPSTREAM', 'RETRY AFTER SEC',e.retryAfter);
+ console.log(e.stage,'503',e.fatal?'STOP':gateway?'UNSTRUCTURED':'UPSTREAM', 'RETRY AFTER SEC',e.retryAfter);
 }
 function recover(e){
  if(e.fatal || !(e.transport || e.transient || [408,502,504,522,524].includes(e.status)))throw e;
@@ -114,9 +120,12 @@ async function http(url,options={},timeout=20000){
   e.status=r.status;
   e.stage=stage;
   console.log('REQUEST FAILED',stage,r.status);
-  if(stage==='CATCHUP'&&r.status===503){
+  if(r.status===503 && ['CATCHUP','HEALTH','TRON'].includes(stage)){
+   const ray=r.headers.get('cf-ray');
+   if(/^[0-9a-f]{12,32}(?:-[a-z]{3})?$/i.test(ray||''))console.log('CF RAY:',ray);
    const body=await r.text().catch(()=>{throw Error('UNREADABLE_503');});
    classify503(e,body,r.headers.get('retry-after'));
+   if(stage!=='CATCHUP'&&!e.gateway)e.fatal=true;
    throw e;
   }
   try{
@@ -498,6 +507,14 @@ async function run(){
     console.log('WAITING FOR TURBO AUTHENTICATION');
     await sleep(10000);
     continue;
+   }
+   if(e.stage==='CATCHUP'&&e.status===503&&e.fatal){
+    // Never resubmit an ambiguous financial request. Capture a read-only checkpoint.
+    try{
+     await liveGuards();
+     await status();
+    }catch{console.log('POST-503 CHECKPOINT UNAVAILABLE');}
+    throw e;
    }
    if(
     e.fatal||e.code==='ERR_ASSERTION'||
