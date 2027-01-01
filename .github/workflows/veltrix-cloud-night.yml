@@ -2,6 +2,11 @@ name: VELTRIX Cloud Catchup
 
 on:
   workflow_dispatch:
+    inputs:
+      worker_version:
+        description: 'Verified current Turbo v2 worker UUID'
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -23,6 +28,7 @@ jobs:
           node-version: '24'
       - run: node scripts/veltrix-cloud-night.mjs
         env:
+          EXPECTED_WORKER_VERSION: ${{ inputs.worker_version }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.VELTRIX_NIGHT_MAIN }}
           CLOUDFLARE_ANALYTICS_TOKEN: ${{ secrets.VELTRIX_NIGHT_ANALYTICS }}
           CLOUDFLARE_WORKER_TOKEN: ${{ secrets.VELTRIX_NIGHT_WORKER }}
