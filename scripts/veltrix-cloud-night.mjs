@@ -4,7 +4,9 @@ import {execFileSync} from 'node:child_process';
 
 const API='https://api.cloudflare.com/client/v4';
 const SITE='https://veltrixwallet.net';
-const END=Date.now()+350*60000;
+const END=Date.now()+120*60000;
+const EXPECTED_DEPLOYMENT='62dd2dcd-5591-466b-ab1a-67e0f307783c';
+const EXPECTED_DB='b8b96f76-adfc-43ee-b00c-6e16230c30e6';
 
 const mainToken=process.env.CLOUDFLARE_API_TOKEN;
 const analyticsToken=process.env.CLOUDFLARE_ANALYTICS_TOKEN;
@@ -72,7 +74,7 @@ async function health(expected){
   h.ok===true&&
   h.release==='trc20-hd-v2'&&
   h.scannerCatchupHops===3&&
-  h.scannerTurboBuild==='turbo-v1'&&
+  h.scannerTurboBuild==='turbo-v2'&&
   h.financialScanner===true&&
   h.hdV2Configured===true&&
   h.publicDeposits===false&&
@@ -160,7 +162,8 @@ async function status(){
    'x-token':t
   },body:'{}'})
  :await http(
- 'https://api.trongrid.io/walletsolidity/getnowblock'
+ 'https://api.trongrid.io/walletsolidity/getnowblock',
+ {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}
  );
 
  const raw=block.block_header?.raw_data;
@@ -179,7 +182,7 @@ async function status(){
  const lag=network-scanner;
  const now=Date.now();
 
- if(!initial)initial={lag,time:now};
+ if(!initial)initial={lag,time:now,scanner,network};
 
  const minutes=(now-initial.time)/60000;
  const rate=minutes>0?(initial.lag-lag)/minutes:0;
@@ -189,17 +192,31 @@ async function status(){
  console.log('LAG:',lag,'TURBO TOTAL:',total);
  console.log('CALLS:',calls+'/1240');
 
- if(minutes>=2&&rate>0){
+ if(minutes>=2){
+  console.log('SCANNER BLOCKS/MIN:',((scanner-initial.scanner)/minutes).toFixed(2));
+  console.log('NETWORK BLOCKS/MIN:',((network-initial.network)/minutes).toFixed(2));
   console.log('LAG REDUCTION/MIN:',rate.toFixed(2));
-  console.log('ETA HOURS:',
-   (Math.max(0,lag-40)/rate/60).toFixed(2));
+  if(rate>0)console.log('ETA HOURS:',(Math.max(0,lag-40)/rate/60).toFixed(2));
  }
 
  statusTime=now;
  return lag;
 }
 
+async function liveGuards(){
+ const settings=await cf(root+'/workers/scripts/crypto-wallet/settings','GET',undefined,workerToken);
+ assert(Array.isArray(settings?.bindings),'LIVE_BINDINGS_UNAVAILABLE');
+ const b=new Map(settings.bindings.map(v=>[v.name,v]));
+ const flags={VELTRIX_CHAIN_CREDIT_ENABLED:'true',VELTRIX_SCANNER_DRY_RUN:'false',VELTRIX_DEPOSITS_ENABLED:'false',VELTRIX_MANUAL_DEPOSITS_ENABLED:'false',VELTRIX_PUBLIC_DEPOSITS_READY:'false',VELTRIX_DEPOSITS_PAUSED:'true',VELTRIX_MAINTENANCE_MODE:'false'};
+ for(const [name,value] of Object.entries(flags)){
+  assert(b.get(name)?.type==='plain_text' && b.get(name).text===value,'LIVE_FLAG_MISMATCH_'+name);
+ }
+ assert(settings.bindings.some(v=>v.type==='d1'&&(v.database_id??v.id)===EXPECTED_DB),'LIVE_DB_BINDING_MISMATCH');
+ console.log('PASS: LIVE FINANCIAL GUARDS AND DB BINDING');
+}
+
 async function renew(){
+ await liveGuards();
  await health(version);
 
  const previous=version;
@@ -241,6 +258,7 @@ async function renew(){
    authGrace=Date.now()+120000;
    await sleep(30000);
    await health(version);
+   await liveGuards();
    return;
   }
  }
@@ -284,7 +302,7 @@ async function run(){
   w.includes('"VELTRIX_DEPOSITS_PAUSED": "true"'),
  'SOURCE_GUARD_FAILED');
 
- version=(await health()).workerVersion;
+ version=(await health(EXPECTED_DEPLOYMENT)).workerVersion;
 
  const a=await cf('/accounts');
  assert(a.length===1,'ACCOUNT_MISMATCH');
@@ -297,13 +315,14 @@ async function run(){
  );
 
  db=databases.find(x=>x.name==='crypto-wallet-db')?.uuid;
- assert(db,'D1_NOT_FOUND');
+ assert.equal(db,EXPECTED_DB,'D1_MISMATCH');
 
  await cf(
   root+'/workers/scripts/crypto-wallet/secrets',
   'GET',undefined,workerToken
  );
 
+ await liveGuards();
  console.log('PASS: WORKER TOKEN');
  console.log('PASS: SOURCE AND DATABASE');
 
@@ -404,6 +423,7 @@ async function run(){
  console.log('SAFE STOP: DEADLINE OR CALL LIMIT');
  console.log('TOTAL TURBO BLOCKS:',total);
  console.log('FULL SYNC NOT VERIFIED');
+ process.exitCode=1;
 }
 
 run().catch(e=>{
