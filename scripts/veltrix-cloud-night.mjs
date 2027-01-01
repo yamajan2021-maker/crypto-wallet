@@ -5,7 +5,17 @@ import {execFileSync} from 'node:child_process';
 const API='https://api.cloudflare.com/client/v4';
 const SITE='https://veltrixwallet.net';
 const END=Date.now()+120*60000;
-const EXPECTED_DEPLOYMENT='62dd2dcd-5591-466b-ab1a-67e0f307783c';
+const EXPECTED_DEPLOYMENT=process.env.EXPECTED_WORKER_VERSION;
+assert(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(EXPECTED_DEPLOYMENT||''),'EXPECTED_VERSION_REQUIRED');
+let batch=18,streak=0;
+const samples=[];
+function adapt(partial){
+ if(partial){batch=Math.max(6,Math.floor(batch/2));streak=0;}
+ else if(++streak>=2){batch=Math.min(18,batch+2);streak=0;}
+}
+function busyDelay(ms){
+ return Number.isFinite(ms)&&ms>0?Math.max(5000,Math.min(30000,ms)):10000;
+}
 const EXPECTED_DB='b8b96f76-adfc-43ee-b00c-6e16230c30e6';
 
 const mainToken=process.env.CLOUDFLARE_API_TOKEN;
@@ -44,6 +54,10 @@ async function http(url,options={},timeout=20000){
   e.status=r.status;
   try{
    const j=await r.json();
+   if(url===SITE+'/api/internal/tron-catchup'&&r.status===503){
+    e.transient=j.retryable===true;
+    e.fatal=j.retryable===false;
+   }
    console.log('API ERROR CODES:',
     j.errors?.map(x=>x.code??'UNKNOWN'));
   }catch{}
@@ -199,6 +213,12 @@ async function status(){
   if(rate>0)console.log('ETA HOURS:',(Math.max(0,lag-40)/rate/60).toFixed(2));
  }
 
+ samples.push({now,scanner,lag});
+ while(samples.length>2&&samples[1].now<=now-300000)samples.shift();
+ const first=samples[0], elapsed=(now-first.now)/60000;
+ if(elapsed>=1){
+  console.log('WINDOW MIN:',elapsed.toFixed(2),'SPEED/MIN:',((scanner-first.scanner)/elapsed).toFixed(2),'NET/MIN:',((first.lag-lag)/elapsed).toFixed(2));
+ }
  statusTime=now;
  return lag;
 }
@@ -343,7 +363,8 @@ async function run(){
    }
 
    if(!running())break;
-   if(Date.now()+120000>=expiry)await renew();
+   if(!expiry){await renew();statusTime=0;continue;}
+   if(Date.now()+120000>=expiry)break;
    if(!running())break;
 
    calls++;
@@ -354,7 +375,7 @@ async function run(){
      headers:{
       Authorization:'Bearer '+secret,
       'Content-Type':'application/json'
-     },body:'{}'},
+     },body:JSON.stringify({limit:batch})},
     90000
    );
 
@@ -364,20 +385,22 @@ async function run(){
     console.log('===== TURBO AUTHENTICATED =====');
 
    if(r.busy){
-    errors=0;
-    console.log('BUSY - SAFE WAIT');
-    await sleep(10000);
+    const delay=busyDelay(r.retryAfterMs);
+    console.log('BUSY - SAFE WAIT MS',delay);
+    await sleep(delay);
     continue;
    }
 
    assert(
     Number.isInteger(r.blocks)&&
-    r.blocks>=0&&r.blocks<=18,
+    r.blocks>=0&&r.blocks<=batch,
     'BLOCK_COUNT_INVALID'
    );
 
    total+=r.blocks;
-   errors=0;
+   if(r.blocks>0)errors=0;
+   adapt(r.retryable===true||r.timeStopped===true||r.budgetStopped===true);
+   console.log('NEXT LIMIT:',batch,'ELAPSED MS:',Number(r.elapsedMs)||0);
 
    console.log(
     'BLOCKS:',r.blocks,
@@ -392,7 +415,7 @@ async function run(){
     }
     await sleep(10000);
    }else{
-    await sleep(1500);
+    await sleep(r.retryable?5000:750);
    }
 
   }catch(e){
@@ -403,7 +426,7 @@ async function run(){
     continue;
    }
    if(
-    e.code==='ERR_ASSERTION'||
+    e.fatal||e.code==='ERR_ASSERTION'||
     [401,403,404,409,429].includes(e.status)||
     /SECRET|QUOTA|ANALYTICS|D1_QUERY/.test(e.message)
    )throw e;
@@ -413,7 +436,8 @@ async function run(){
 
    statusTime=0;
 
-   const wait=Math.min(120,errors*30);
+   adapt(true);
+   const wait=e.transient?Math.min(120,5*2**(errors-1)):Math.min(120,errors*30);
    console.log('NETWORK RETRY:',wait,'SEC');
 
    await sleep(wait*1000);
