@@ -7,7 +7,21 @@ const SITE='https://veltrixwallet.net';
 const END=Date.now()+120*60000;
 const EXPECTED_DEPLOYMENT=process.env.EXPECTED_WORKER_VERSION;
 assert(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(EXPECTED_DEPLOYMENT||''),'EXPECTED_VERSION_REQUIRED');
-let batch=18,streak=0,highWater=null,probe=false;
+let batch=6,streak=0,highWater=null,probe=false;
+let observeUntil=0,observeHeight=0,ambiguousStops=0;
+function observeRange(){
+ if(!observeHeight)return false;
+ if(highWater>=observeHeight){
+  observeHeight=0;
+  verifyAfter503=true;
+  statusTime=0;
+  probe=true;batch=1;streak=0;
+  console.log('REGULAR SCANNER ADVANCED THROUGH RANGE');
+  return true;
+ }
+ if(Date.now()>=observeUntil)throw Error('RANGE_NOT_CONFIRMED');
+ return true;
+}
 function progress(height){
  assert(Number.isSafeInteger(height)&&height>0,'INVALID_CURSOR');
  if(highWater!==null){
@@ -26,8 +40,14 @@ function classify503(e,body,header){
   !/continuity|conflict|integrity|scanner_failed|quota|forbidden|unauthorized|retryable|guard|exceeded|rate limit|error 1102/i.test(body);
  const seconds=header==null?0:/^\d+$/.test(header)?Number(header):Math.ceil((Date.parse(header)-Date.now())/1000);
  e.retryAfter=Number.isFinite(seconds)?Math.max(0,seconds):0;
- e.gateway=gateway;
- e.transient=temporary||gateway;
+ const blocked=/continuity|conflict|integrity|scanner_failed|quota|forbidden|unauthorized|guard|exceeded|rate limit|1102|ledger|credit|receipt|cursor|mismatch|invalid block|denied|captcha/i.test(body);
+ const reason=known.includes(data?.reason)?data.reason:
+  ['SCANNER_FAILED','BLOCK_CONTINUITY_ERROR','CURSOR_CONFLICT'].includes(data?.reason)?data.reason:
+  blocked?'GUARD_OR_RESOURCE':data!==undefined?'OTHER_JSON':gateway?'GATEWAY':'OTHER_TEXT';
+ console.log('503 CLASS',reason,'BODY BYTES',Buffer.byteLength(body),'BATCH',batch,'LAST CONFIRMED',highWater);
+ e.observeOnly=!blocked&&!gateway&&data===undefined&&!!body.trim()&&e.retryAfter<=300;
+ e.gateway=gateway&&!blocked;
+ e.transient=(temporary||gateway)&&!blocked&&data?.ok!==true;
  e.fatal=!e.transient||e.retryAfter>300;
  console.log('CATCHUP 503',e.fatal?'STOP':gateway?'UNSTRUCTURED':'UPSTREAM', 'RETRY AFTER SEC',e.retryAfter);
 }
@@ -64,7 +84,7 @@ function adjustBatch(r){
 }
 function adapt(partial){
  if(partial){batch=Math.max(6,Math.floor(batch/2));streak=0;}
- else if(++streak>=2){batch=Math.min(18,batch+2);streak=0;}
+ else if(++streak>=2){batch=Math.min(12,batch+2);streak=0;}
 }
 function busyDelay(ms){
  return Number.isFinite(ms)&&ms>0?Math.max(5000,Math.min(30000,ms)):10000;
@@ -117,6 +137,8 @@ async function http(url,options={},timeout=20000){
   if(stage==='CATCHUP'&&r.status===503){
    const body=await r.text().catch(()=>{throw Error('UNREADABLE_503');});
    classify503(e,body,r.headers.get('retry-after'));
+   const ray=r.headers.get('cf-ray');
+   if(/^[a-f0-9]{12,24}(-[A-Z]{3})?$/i.test(ray||''))console.log('CF RAY',ray);
    throw e;
   }
   try{
@@ -426,13 +448,18 @@ async function run(){
     statusTime=0;
     verifyAfter503=false;
    }
-   if(Date.now()-statusTime>=60000){
-    if(await status()<=40){
+   if(observeHeight||Date.now()-statusTime>=60000){
+    const lag=await status();
+    if(!observeHeight&&lag<=40){
      console.log('===== CATCHUP TARGET REACHED =====');
      return;
     }
    }
 
+   if(observeRange()){
+    if(observeHeight)await sleep(30000);
+    continue;
+   }
    if(!running())break;
    if(!expiry){try{await renew();}catch{throw Error('SECRET_RENEWAL_UNCONFIRMED');}statusTime=0;continue;}
    if(Date.now()+120000>=expiry)break;
@@ -497,6 +524,13 @@ async function run(){
     await health(version);
     console.log('WAITING FOR TURBO AUTHENTICATION');
     await sleep(10000);
+    continue;
+   }
+   if(e.observeOnly && e.stage==='CATCHUP' && e.status===503 && highWater!==null && ++ambiguousStops<=2){
+    observeHeight=highWater+batch;
+    observeUntil=Date.now()+600000;
+    console.log('PAUSE TURBO: CHECK D1 ONLY UNTIL HEIGHT',observeHeight);
+    await sleep(Math.max(30,e.retryAfter)*1000);
     continue;
    }
    if(
