@@ -2357,20 +2357,23 @@ export default {
 
     if(!dry&&!financial)return;
 
-    const result=await syncTronDeposits(env,dry ? 20 : 18);
+    const result=await syncTronDeposits(env,dry ? 20 : 12);
 
     console.log(
       'VELTRIX scanner result',
       JSON.stringify(result)
     );
 
-    if(result.blocks>0 && result.more){
+    const busy=result.skipped &&
+      result.reason==='SCANNER_BUSY';
+
+    if(busy || (result.blocks>0 && result.more)){
       await env.TRON_SCAN_QUEUE.send({
         type:'tron-catchup',
         mode:dry?'dry':'financial',
         hops:1,
         createdAt:Date.now()
-      });
+      },busy?{delaySeconds:10}:{});
     }
   },
 
