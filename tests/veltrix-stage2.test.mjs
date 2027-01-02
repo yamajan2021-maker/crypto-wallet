@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {audit,checks} from '../scripts/veltrix-stage2.mjs';
+import {audit,checks,treasuryCoverage} from '../scripts/veltrix-stage2.mjs';
 import {PAYOUT,CONTRACT} from '../secure-wallet/payout-proof.mjs';
 
 test('read-only financial audit detects inconsistent settlements and open jobs',t=>{
@@ -10,7 +10,7 @@ test('read-only financial audit detects inconsistent settlements and open jobs',
  t.after(()=>db.close());
  db.exec(`CREATE TABLE withdrawals(id TEXT PRIMARY KEY,user_id TEXT,data_json TEXT);
  CREATE TABLE ledger(event_id TEXT,user_id TEXT,data_json TEXT);
- CREATE TABLE users(id TEXT PRIMARY KEY);
+ CREATE TABLE users(id TEXT PRIMARY KEY,balance_units INTEGER);
  CREATE TABLE receive_addresses_v2(network TEXT,wallet_fingerprint TEXT,derivation_index INTEGER);
  CREATE TABLE hd_wallet_state_v2(network TEXT,wallet_fingerprint TEXT,next_index INTEGER);`);
  for(const f of ['blockchain-d1','payout-outbox','payout-settlement'])
@@ -18,10 +18,16 @@ test('read-only financial audit detects inconsistent settlements and open jobs',
  const snapshot=()=>db.prepare(checks).get();
  assert.equal(snapshot().payout_guards,5);
  assert.equal(snapshot().bad_holds,0);
+ assert.equal(treasuryCoverage(snapshot(),'0'),'NO LIABILITIES');
+ db.exec("INSERT INTO users VALUES('u',100)");
+ assert.equal(treasuryCoverage(snapshot(),'99'),'SHORTFALL');
+ assert.equal(treasuryCoverage(snapshot(),'100'),'COVERED');
  db.exec(`INSERT INTO withdrawals VALUES('a','u','{"status":"approved","amountUnits":10,"address":"test"}');
  INSERT INTO blockchain_payout_jobs VALUES('b','test',10,'confirmed',lower(hex(zeroblob(32))),1,1);
  INSERT INTO receive_addresses_v2 VALUES('TRC20','x',1);`);
  assert.equal(snapshot().bad_holds,1);
+ assert.equal(snapshot().held_units,'10');
+ assert.equal(treasuryCoverage(snapshot(),'200'),'REVIEW');
  assert.equal(snapshot().approved_to_review,1);
  assert.equal(snapshot().bad_settlements,1);
  assert.equal(snapshot().bad_hd_rows,1);
@@ -42,7 +48,7 @@ test('treasury check uses the D1 address, rejects legacy, discloses no credentia
      send:async(url,opts)=>{
        if(url.endsWith('/getnowblock'))return Response.json({block_header:{raw_data:{number:115}}});
        assert.equal(JSON.parse(opts.body).sql,checks);
-       return Response.json({success:true,result:[{success:true,results:[{payout_guards:5,deposits_to_review:0,bad_holds:0,
+       return Response.json({success:true,result:[{success:true,results:[{invalid_balances:0,invalid_amounts:0,user_units:"1",held_units:"0",payout_guards:5,deposits_to_review:0,bad_holds:0,
          approved_to_review:0,open_jobs:0,bad_settlements:0,bad_hd_rows:0,cursor:110}]}]});
      },
      load:()=>class {
@@ -55,4 +61,14 @@ test('treasury check uses the D1 address, rejects legacy, discloses no credentia
    assert.ok(!logs.join('').includes(address));
    assert.doesNotMatch(logs.join(''),/private-test/);
  }
+});
+test('payout coverage includes pending holds once and preserves exact units above JS safe integer',()=>{
+ const row={invalid_amounts:0,invalid_balances:0,bad_holds:0,approved_to_review:0,
+   bad_settlements:0,open_jobs:0,user_units:'9007199254740992',held_units:'1'};
+ assert.equal(treasuryCoverage(row,'9007199254740992'),'SHORTFALL');
+ assert.equal(treasuryCoverage(row,'9007199254740993'),'COVERED');
+ for(const key of ['invalid_amounts','invalid_balances','bad_holds','approved_to_review','bad_settlements','open_jobs']){
+   assert.equal(treasuryCoverage({...row,[key]:1},'9007199254740994'),'REVIEW');
+ }
+ assert.equal(treasuryCoverage({...row,held_units:null},'1'),'REVIEW');
 });

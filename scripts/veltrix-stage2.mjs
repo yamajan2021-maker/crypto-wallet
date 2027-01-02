@@ -9,6 +9,13 @@ const legacy='TPn31DGE5mzM3bGt8JKTJBsciXGnU6ZrSz';
 const contract='TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 const endpoint='https://api.cloudflare.com/client/v4/accounts/ef97b576b97b01abb514ef3ebd51dc54/d1/database/b8b96f76-adfc-43ee-b00c-6e16230c30e6/query';
 export const checks=`SELECT
+ (SELECT CAST(COALESCE(SUM(balance_units),0) AS TEXT) FROM users) AS user_units,
+ (SELECT COUNT(*) FROM users WHERE typeof(balance_units)!='integer' OR balance_units NOT BETWEEN 0 AND 9007199254740991) AS invalid_balances,
+ (SELECT CAST(COALESCE(SUM(json_extract(data_json,'$.amountUnits')),0) AS TEXT)
+    FROM withdrawals WHERE json_extract(data_json,'$.status') IN ('pending','approved')) AS held_units,
+ (SELECT COUNT(*) FROM withdrawals WHERE json_extract(data_json,'$.status') IN ('pending','approved')
+    AND (json_type(data_json,'$.amountUnits') IS NOT 'integer'
+      OR json_extract(data_json,'$.amountUnits') NOT BETWEEN 1 AND 9007199254740991)) AS invalid_amounts,
  (SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND name IN
  ('veltrix_payout_immutable','veltrix_payout_transition','veltrix_payout_no_delete',
  'veltrix_payout_confirm_guard','veltrix_payout_confirm_withdrawal')) AS payout_guards,
@@ -35,6 +42,16 @@ export const checks=`SELECT
     WHERE h.network=a.network AND h.wallet_fingerprint=a.wallet_fingerprint
     AND a.derivation_index<h.next_index)) AS bad_hd_rows,
  (SELECT last_block FROM blockchain_scan_cursors WHERE network='TRC20') AS cursor`;
+// Holds were already deducted from available balances. Count each once, never add the job again.
+export function treasuryCoverage(row,liquid){
+ const valid=x=>typeof x==='string'&&/^(0|[1-9][0-9]*)$/.test(x);
+ if(!valid(liquid)||!valid(row?.user_units)||!valid(row?.held_units)||
+    row.invalid_balances!==0||row.invalid_amounts!==0||row.bad_holds!==0||
+    row.approved_to_review!==0||row.bad_settlements!==0||row.open_jobs!==0)return 'REVIEW';
+ const owed=BigInt(row.user_units)+BigInt(row.held_units);
+ if(owed===0n)return 'NO LIABILITIES';
+ return BigInt(liquid)>=owed?'COVERED':'SHORTFALL';
+}
 export function matchingMetadata(k){
  return k?.address===payout && k.network==='TRON' && k.cipher==='aes-256-gcm' && k.kdf==='scrypt';
 }
@@ -57,7 +74,7 @@ export async function audit({read=readFileSync,stat=lstatSync,send=fetch,log=con
      }
    }catch{check(name+' local keystore',false)}
  }
- let cursor;
+ let cursor,totals;
  try{
    if(!env.CLOUDFLARE_API_TOKEN)throw Error();
    const r=await send(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(20000),
@@ -65,11 +82,12 @@ export async function audit({read=readFileSync,stat=lstatSync,send=fetch,log=con
     body:JSON.stringify({sql:checks})});
    const j=await r.json(),row=j.result?.[0]?.results?.[0];
    if(!r.ok||!j.success||!j.result[0].success||!row)throw Error();
-   for(const k of ['payout_guards','deposits_to_review','bad_holds','approved_to_review','open_jobs','bad_settlements','bad_hd_rows']){
+   for(const k of ['invalid_balances','invalid_amounts','payout_guards','deposits_to_review','bad_holds','approved_to_review','open_jobs','bad_settlements','bad_hd_rows']){
      check(k,row[k]===(k==='payout_guards'?5:0));
      if(Number.isSafeInteger(row[k])&&row[k]!==0&&k!=='payout_guards')log('COUNT',row[k]);
    }
    cursor=row.cursor;
+   totals=row;
  }catch{check('D1 audit unavailable',false)}
  try{
    const r=await send('https://api.trongrid.io/walletsolidity/getnowblock',{redirect:'error',signal:AbortSignal.timeout(15000)});
@@ -86,6 +104,9 @@ export async function audit({read=readFileSync,stat=lstatSync,send=fetch,log=con
    const value=String(await c.balanceOf(payout).call({from:payout}));
    const trx=await tron.trx.getBalance(payout);
    if(!/^\d+$/.test(value)||!Number.isSafeInteger(trx)||trx<0)throw Error();
+   const coverage=treasuryCoverage(totals,value);
+   log('D1 PAYOUT WALLET COVERAGE',coverage);
+   if(coverage==='REVIEW'||coverage==='SHORTFALL')ok=false;
    check('Payout USDT above zero',BigInt(value)>0n);
    check('Operator fee reserve (100 TRX cap)',trx>=100000000);
  }catch{check('Public treasury balance unavailable',false)}
