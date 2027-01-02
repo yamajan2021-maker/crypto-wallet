@@ -205,7 +205,7 @@ async function getItems(DB, table) {
 
 async function getSettings(DB) {
   const rows = await DB.prepare('SELECT setting_key, setting_value FROM app_settings').all();
-  const settings = { referralReward: 2, missionDefaultReward: 2, currency: 'USDT' };
+  const settings = { referralReward: 50, missionDefaultReward: 2, currency: 'USDT' };
   for (const r of rows.results || []) {
     settings[r.setting_key] = parseJSON(r.setting_value, r.setting_value);
   }
@@ -1348,7 +1348,7 @@ if (method === 'GET' && path === '/api/history') {
     ).bind(auth.user.id).first();
     const settings = await getSettings(DB);
     const budget=await readRewardBudget(DB,env);
-    const reward=Number(settings.referralReward ?? 2);
+    const reward=Number(settings.referralReward ?? 50);
     const available=rewardAvailable(budget,reward);
     const verified=await DB.prepare("SELECT COUNT(*) AS total FROM users WHERE referred_by=? AND kyc_status='verified'").bind(auth.user.id).first();
     return json({
@@ -1775,9 +1775,9 @@ return json({
             'SELECT id FROM ledger WHERE event_id=?'
           ).bind(eventId).first();
 
-          if (!exists && rewardAvailable(await readRewardBudget(DB,env),settings.referralReward ?? 2)) {
+          if (!exists && rewardAvailable(await readRewardBudget(DB,env),settings.referralReward ?? 50)) {
             // VELTRIX_INTEGER_REFERRAL
-            const rewardUnits=Number(toUnits(settings.referralReward ?? 2));
+            const rewardUnits=Number(toUnits(settings.referralReward ?? 50));
             if(!Number.isSafeInteger(rewardUnits) || rewardUnits<=0){
               throw new Error('INVALID_REFERRAL_REWARD');
             }
