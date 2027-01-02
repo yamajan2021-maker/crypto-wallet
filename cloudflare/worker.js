@@ -161,7 +161,7 @@ function fromRow(r) {
 
 function publicUser(u) {
   if (!u) return null;
-  const { passwordHash, password, ...safe } = u;
+  const safe = {...u}; delete safe.passwordHash; delete safe.password;
   return {
     ...safe,
     balance: Number(u.balance || 0),
@@ -313,10 +313,6 @@ async function insertItem(DB, table, item, userId) {
   ).bind(item.id, userId, JSON.stringify(item)).run();
 }
 
-async function getLedger(DB) {
-  return getItems(DB, 'ledger');
-}
-
 async function getMissions(DB) {
   return getItems(DB, 'missions');
 }
@@ -330,71 +326,6 @@ async function getDeposits(DB) {
 }
 async function getKyc(DB) {
   return getItems(DB, 'kyc_submissions');
-}
-
-async function addLedger(DB, user, type, amount, note, eventId) {
-  // VELTRIX_INTEGER_REWARD
-  const amountUnits=Number(toUnits(amount));
-  const n=amountUnits/1000000;
-  if (!Number.isSafeInteger(amountUnits) || amountUnits <= 0) throw new Error('مبلغ نامعتبر است.');
-
-  const existing = await DB.prepare(
-    'SELECT id FROM ledger WHERE event_id=?'
-  ).bind(eventId).first();
-
-  if (existing) return false;
-
-  const entry = {
-    id: id('tx_'),
-    eventId,
-    userId: user.id,
-    type,
-    amount: n,
-    amountUnits,
-    currency: 'USDT',
-    note,
-    createdAt: now()
-  };
-
-
-
-  // VELTRIX_REWARD_CONCURRENCY_GUARD
-  try {
-    await DB.batch([
-    DB.prepare(
-      'INSERT INTO ledger (id, event_id, user_id, data_json) VALUES (?, ?, ?, ?)'
-    ).bind(entry.id, eventId, user.id, JSON.stringify(entry)),
-    DB.prepare(
-      'UPDATE users SET balance_units=balance_units+?, balance=(balance_units+?)/1000000.0 WHERE id=?'
-    ).bind(amountUnits,amountUnits,user.id)
-    ]);
-  } catch (error) {
-    const duplicate=await DB.prepare(
-      'SELECT user_id,data_json FROM ledger WHERE event_id=?'
-    ).bind(eventId).first();
-
-    if(duplicate){
-      const recorded=JSON.parse(duplicate.data_json);
-
-      if(
-        duplicate.user_id===user.id &&
-        recorded.type===type &&
-        recorded.amountUnits===amountUnits
-      ){
-        return false;
-      }
-
-      throw new Error('REWARD_RECONCILIATION_REQUIRED');
-    }
-
-    throw error;
-  }
-
-  const fresh = await DB.prepare(
-    'SELECT balance FROM users WHERE id=?'
-  ).bind(user.id).first();
-  user.balance = Number(fresh.balance);
-  return true;
 }
 
 async function getAllUsers(DB) {
@@ -1141,7 +1072,7 @@ if (method === 'POST' && path === '/api/login') {
         return json({message:'درخواست قبلی موجود است.'},409);
       }
 
-    }catch(error){
+    }catch{
       const existing=await DB.prepare(
         'SELECT id FROM kyc_submissions WHERE id=?'
       ).bind(submission.id).first();
@@ -1252,7 +1183,7 @@ if (method === 'POST' && path === '/api/login') {
         address:existing.address
       });
 
-    } catch (error) {
+    } catch {
       console.error('HD receive address failed');
 
       return json({
@@ -2079,7 +2010,7 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
       if(action==='approve'){
         try {
           await reserveApprovedWithdrawal(DB,persisted,isValidTronAddress);
-        } catch(error) {
+        } catch {
           console.error('VELTRIX_PAYOUT_RESERVATION_FAILED');
           return json({message:'درخواست برداشت نیازمند بررسی مالی است.'},409);
         }
@@ -2277,7 +2208,7 @@ return json({
 
 export default {
   // VELTRIX_SCHEDULED_SCANNER
-  async queue(batch, env, ctx) {
+  async queue(batch, env) {
 
     for(const message of batch.messages){
 
@@ -2341,7 +2272,7 @@ export default {
     }
   },
 
-  async scheduled(controller,env,ctx){
+  async scheduled(controller,env){
     if(controller.cron==='*/5 * * * *'){
       return runStabilityCheck(controller,env);
     }

@@ -25,17 +25,17 @@ export const auditSQL=`SELECT
    AND wallet_fingerprint='fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919'
    AND next_index BETWEEN 1 AND 2147483647) AS hd_ready`;
 
-export async function run(env,send=fetch,log=console.log){
+export async function run(env,send=fetch,log=console.log,workerOnly=false){
  let ok=true;
  const check=(label,pass)=>{log(label,pass?'PASS':'CHECK');if(!pass)ok=false};
  async function api(url,key,sql){
    if(!key)throw Error('TOKEN');
    const r=await send(url,{method:sql?'POST':'GET',headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},
      body:sql?JSON.stringify({sql}):undefined,redirect:'error',signal:AbortSignal.timeout(20000)});
-   const body=await r.json();
-   if(!r.ok||body.success!==true){
-     log('CF HTTP',r.status,'CODE',Number(body.errors?.[0]?.code)||0);
-     throw Error('API');
+   const body=await r.json().catch(()=>null);
+   if(!r.ok||body?.success!==true){
+     log('CF HTTP',r.status,'CODE',Number(body?.errors?.[0]?.code)||'NONE');
+     throw Object.assign(Error('API'),{status:r.status});
    }
    return body.result;
  }
@@ -46,13 +46,49 @@ export async function run(env,send=fetch,log=console.log){
    check('Health and closed deposits',h.hdV2Configured===true&&h.financialScanner===true&&h.publicDeposits===false&&h.manualDeposits===false);
    return h.workerVersion;
  }
- const key=env.CLOUDFLARE_API_TOKEN;
+ const key=env.CLOUDFLARE_API_TOKEN?.trim();
+ const script=root+'/workers/scripts/crypto-wallet';
+ async function readBindings(versionId){
+   const tokens=new Set([env.CLOUDFLARE_WORKER_TOKEN?.trim(),key].filter(Boolean));
+   const alternate=[];
+   for(const token of tokens){
+     const label=token===key?'API':'WORKER';
+     log('Version lookup',label);
+     try{
+       const v=await api(script+'/versions/'+versionId,token);
+       if(v?.id!==versionId||!Array.isArray(v.resources?.bindings))throw Error('VERSION');
+       return v.resources.bindings;
+     }catch(err){
+       if(![401,403,404].includes(err.status))throw err;
+       alternate.push([label,token]);
+     }
+   }
+   for(const [label,token] of alternate){
+     log('Deployment and settings lookup',label);
+     async function current(){
+       const d=(await api(script+'/deployments?max_items=1',token))?.deployments?.[0];
+       if(!d?.id||d.versions?.length!==1||d.versions[0].percentage!==100||
+          d.versions[0].version_id!==versionId)throw Error('DEPLOYMENT');
+       return d.id;
+     }
+     try{
+       const before=await current();
+       const settings=await api(script+'/settings',token);
+       if(before!==await current()||!Array.isArray(settings?.bindings))throw Error('CHANGED');
+       return settings.bindings;
+     }catch(err){
+       if(![401,403,404].includes(err.status))throw err;
+     }
+   }
+   log('Check wallet token permissions: Workers Scripts Read');
+   throw Error('ACCESS');
+ }
  let id;
  try{
    id=await version();
    log('Installed Worker',id);
-   const v=await api(root+'/workers/scripts/crypto-wallet/versions/'+id,env.CLOUDFLARE_WORKER_TOKEN||key);
-   const get=name=>v.resources.bindings.find(b=>b.name===name);
+   const bindings=await readBindings(id);
+   const get=name=>bindings.find(b=>b.name===name);
    check('Wallet D1',(get('DB')?.id||get('DB')?.database_id)===database);
    for(const k of ['KYC_STORAGE','TRON_SCAN_QUEUE','AUTH_LIMITER','ASSETS','BREVO_API_KEY','JWT_SECRET','ADMIN_GATE_PASSWORD','ADMIN_PASSWORD'])
      check(k,!!get(k));
@@ -62,6 +98,8 @@ export async function run(env,send=fetch,log=console.log){
      check(flag,get('VELTRIX_'+flag)?.text===String(value));
  }catch{check('Worker configuration unavailable',false)}
  try{
+   if(workerOnly)log("D1 audit skipped (--worker-only)");
+   else {
    const [res]=await api(root+'/d1/database/'+database+'/query',key,auditSQL);
    if(!res.success||res.results?.length!==1)throw Error('D1');
    const row=res.results[0];
@@ -69,11 +107,12 @@ export async function run(env,send=fetch,log=console.log){
      check(name,row[name]===want);
      if(row[name]!==want)log('COUNT',Number(row[name]));
    }
+   }
    if(id)check('Same Worker',await version()===id);
  }catch{check('D1 or final health unavailable',false)}
  log('READ ONLY | NO DEPLOY | NO TRANSFER');
  return ok;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- if(!await run(process.env))process.exitCode=1;
+ if(!await run(process.env,fetch,console.log,process.argv.includes("--worker-only")))process.exitCode=1;
 }

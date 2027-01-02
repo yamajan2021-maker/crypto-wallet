@@ -38,7 +38,7 @@ export default function SupportCenter({
   open:w[10],answered:w[11],closed:w[12]
  }[s]||s);
 
- async function api(path,body){
+ const api=React.useCallback(async (path,body)=>{
   const r=await fetch(base+path,{
    method:body===undefined?'GET':'POST',
    cache:'no-store',
@@ -53,7 +53,7 @@ export default function SupportCenter({
   const d=await r.json();
   if(!r.ok)throw new Error(d.message||w[20]);
   return d;
- }
+ },[base,token,w]);
 
  useEffect(()=>{
   let active=true;
@@ -86,7 +86,7 @@ export default function SupportCenter({
    active=false;
    clearInterval(timer);
   };
- },[token,selected,admin]);
+ },[api,selected]);
 
  async function refreshNow(){
   setError('');

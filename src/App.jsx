@@ -221,8 +221,6 @@ function VxNotificationSwitch({token,kind,label,language}){
 
   useEffect(()=>{
     let active=true;
-    setLoading(true);
-    setError('');
     request('/notification-settings',token)
       .then(d=>{
         if(active)setEnabled(d.settings[kind]===true);
@@ -337,7 +335,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const [resetCode,setResetCode]=useState('');
   const [newPassword,setNewPassword]=useState('');
 
-  const [refCode,setRefCode]=useState('');
+  const [refCode,setRefCode]=useState(()=>(new URLSearchParams(window.location.search).get("ref")||"").trim().toUpperCase());
   const [token,setToken]=useState(()=>localStorage.getItem('cw_user_token')||'');
   const [user,setUser]=useState(null);
   const [page,setPage]=useState('خانه');
@@ -362,11 +360,15 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const [selectedMarketCoin,setSelectedMarketCoin]=useState(null);
   const [tradeSide,setTradeSide]=useState('BUY');
   const [tradeAmount,setTradeAmount]=useState('');
-  const [tradeBusy,setTradeBusy]=useState(false);
   const [tradeMessage,setTradeMessage]=useState('');
   const [paper,setPaper]=useState(null);
   const paperOwner=user?.id||null;
-  const paperState=paper?.owner===paperOwner&&paperOwner?paper.account:emptyPaper();
+  const paperState=React.useMemo(()=>{
+    if(!paperOwner)return emptyPaper();
+    if(paper?.owner===paperOwner)return paper.account;
+    try{return readPaper(localStorage.getItem('vx_paper:'+paperOwner));}
+    catch{return emptyPaper();}
+  },[paperOwner,paper]);
   const tradeRecords=paperOwner?paperState.records:[];
   const f=k=>finalText(language,k);
 
@@ -411,14 +413,6 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const [siteSettings,setSiteSettings]=useState({siteName:"VELTRIX WALLET",siteTitle:"",siteDescription:"",siteLogo:"",theme:"dark",primaryColor:"#c6a84b",fontFamily:"system",fontSize:16,menuItems:[],menuIcons:{"خانه":"🏠","کیف پول":"👛","معامله":"💱","برداشت":"💸","دعوت دوستان":"👥","مأموریت‌ها":"🎯","تاریخچه":"📜","تأیید هویت":"🛡️","تنظیمات":"⚙️"},siteTexts:{}});
 
 
-  useEffect(()=>{
-    const params = new URLSearchParams(window.location.search);
-    const code = params.get('ref');
-    if (code) {
-      setRefCode(code.trim().toUpperCase());
-      setMode('register');
-    }
-  }, []);
 
   useEffect(()=>{
     request('/site-settings')
@@ -428,14 +422,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
 
 
   useEffect(()=>{
-    if(!paperOwner){setPaper(null);return;}
-    let account=emptyPaper();
-    try{account=readPaper(localStorage.getItem('vx_paper:'+paperOwner));}catch{}
-    setPaper({owner:paperOwner,account});
-  },[paperOwner]);
-  useEffect(()=>{
     if(page!=='مأموریت‌ها')return;
-    setMissionClock(Date.now());
     const timer=setInterval(()=>setMissionClock(Date.now()),1000);
     return ()=>clearInterval(timer);
   },[page]);
@@ -470,43 +457,46 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
     };
   },[page,marketPage]);
 
-  async function loadUser(t){
-    const me=await request('/me',t);
-    setUser(me.user);
-    setUserTheme(me.user.theme==='light'?'light':'dark');
-    setProfileName(me.user.name===me.user.email?'':(me.user.name||''));
-    setProfilePhoto(me.user.profilePhoto||'');
+  const loadUser=React.useCallback((t,active=()=>true)=>{
+    return request("/me",t).then(async me=>{
+      if(!active())return;
+      setUser(me.user);
+      setUserTheme(me.user.theme==='light'?'light':'dark');
+      setProfileName(me.user.name===me.user.email?'':(me.user.name||''));
+      setProfilePhoto(me.user.profilePhoto||'');
 
-    const results=await Promise.allSettled([
-      request('/wallet',t),
-      request('/history',t),
-      request('/referral',t),
-      request('/missions',t),
-      request('/withdrawals',t)
-    ]);
+      const results=await Promise.allSettled([
+        request('/wallet',t),
+        request('/history',t),
+        request('/referral',t),
+        request('/missions',t),
+        request('/withdrawals',t)
+      ]);
 
-    const value=i=>results[i].status==='fulfilled'?results[i].value:{};
-    const w=value(0),h=value(1),r=value(2),m=value(3),wd=value(4);
+      if(!active())return;
+      const value=i=>results[i].status==='fulfilled'?results[i].value:{};
+      const w=value(0),h=value(1),r=value(2),m=value(3),wd=value(4);
 
-    setWallet(w);
-    if (Array.isArray(w.deposits) && !w.wallets) setDeposits(w.deposits);
-    else request('/deposits',t).then(d=>setDeposits(d.deposits||[])).catch(()=>setDeposits([]));
-    setHistory(h.transactions||[]);
-    setReferral({
-      ...r,
-      referralCode:r.referralCode||me.user.referralCode||'',
-      loadError:results[2].status==='rejected'
+      setWallet(w);
+      if (Array.isArray(w.deposits) && !w.wallets) setDeposits(w.deposits);
+      else request('/deposits',t).then(d=>active()&&setDeposits(d.deposits||[])).catch(()=>active()&&setDeposits([]));
+      setHistory(h.transactions||[]);
+      setReferral({
+        ...r,
+        referralCode:r.referralCode||me.user.referralCode||'',
+        loadError:results[2].status==='rejected'
+      });
+      setMissions((m.missions||[]).map(x=>({...x,readyAt:Date.now()+Number(x.remainingSeconds||0)*1000})));
+      setMissionError(results[3].status==='rejected');
+      setWithdrawals(wd.withdrawals||[]);
     });
-    setMissions((m.missions||[]).map(x=>({...x,readyAt:Date.now()+Number(x.remainingSeconds||0)*1000})));
-    setMissionError(results[3].status==='rejected');
-    setWithdrawals(wd.withdrawals||[]);
-  }
+  },[setProfileName,setProfilePhoto]);
 
   useEffect(()=>{
     if(!token){localStorage.removeItem('cw_user_token');return;}
     localStorage.setItem('cw_user_token',token);
     let current=true;
-    loadUser(token).catch(e=>{
+    loadUser(token,()=>current).catch(e=>{
       if(!current)return;
       if(e.status===401||e.status===403){
         localStorage.removeItem('cw_user_token');
@@ -516,7 +506,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
       setMessage((e.message||'خطا در دریافت اطلاعات حساب')+' | مسیر: '+(e.path||'نامشخص')+' | کد: '+(e.status||'نامشخص'));
     });
     return ()=>{current=false;};
-  },[token,resetSession]);
+  },[token,resetSession,loadUser]);
 
 
   const [passkeyPassword,setPasskeyPassword]=useState('');
@@ -748,27 +738,32 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   }
 
 
-  async function loadAdmin(t){
-    const [u,s,m,w,d,k,settings]=await Promise.all([
+  const loadAdmin=React.useCallback((t,active=()=>true)=>{
+    return Promise.all([
       request('/admin/users',t),request('/admin/stats',t),
       request('/admin/missions',t),request('/admin/withdrawals',t),request('/admin/deposits',t),
       request('/admin/kyc',t),request('/admin/settings',t)
-    ]);
-    setAdminUsers(u.users||[]);setStats(s);setAdminMissions(m.missions||[]);
-    setAdminWithdrawals(w.withdrawals||[]);setAdminDeposits(d.deposits||[]);setAdminKyc(k.submissions||[]);
-    setSiteSettings(prev=>({...prev,...(settings.settings||{})}));
-  }
+    ]).then(([u,s,m,w,d,k,settings])=>{
+      if(!active())return;
+      setAdminUsers(u.users||[]);setStats(s);setAdminMissions(m.missions||[]);
+      setAdminWithdrawals(w.withdrawals||[]);setAdminDeposits(d.deposits||[]);setAdminKyc(k.submissions||[]);
+      setSiteSettings(prev=>({...prev,...(settings.settings||{})}));
+    });
+  },[]);
   useEffect(()=>{
     if(!adminToken){sessionStorage.removeItem('cw_admin_token');return;}
     sessionStorage.setItem('cw_admin_token',adminToken);
-    loadAdmin(adminToken).catch(e=>{
+    let current=true;
+    loadAdmin(adminToken,()=>current).catch(e=>{
+      if(!current)return;
       sessionStorage.removeItem('cw_admin_token');
       setAdminToken('');
       setAdminUsers([]);
       setStats(null);
       setMessage(e.message);
     });
-  },[adminToken]);
+    return ()=>{current=false;};
+  },[adminToken,loadAdmin]);
   async function adminAction(path,body){
     try{
       await request(path,adminToken,{method:'POST',body:JSON.stringify(body)});
@@ -788,8 +783,11 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   }
 
 
-  useEffect(()=>{
-    if(page!=='تأیید هویت'||!user)return;
+  function navigate(next){
+    if(next===page)return;
+    setPage(next);
+    if(next==='مأموریت‌ها')setMissionClock(Date.now());
+    if(next!=='تأیید هویت'||!user)return;
     const cleanName=value=>{
       const v=String(value||'').trim();
       return v.includes('@')?'':v;
@@ -802,7 +800,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
     setCountry(user.country||'');
     import('./kyc-countries.json').then(m=>setKycCountries(m.default))
       .catch(()=>setMessage('بارگذاری کشورها ناموفق بود.'));
-  },[page,user?.id]);
+  }
 
   async function submitKyc(e){
     e.preventDefault();
@@ -1554,7 +1552,7 @@ setMessage('');
     style={{'--site-primary':siteSettings.primaryColor||'#c6a84b',fontFamily:siteSettings.fontFamily==='system'?'Arial,Tahoma,sans-serif':siteSettings.fontFamily,fontSize:(Number(siteSettings.fontSize)||16)+'px',background:siteSettings.theme==='light'?'#f5f5f5':undefined,color:siteSettings.theme==='light'?'#222':undefined}}>
     <nav className="bottom-nav" dir={["fa","ps","ar","ur"].includes(language)?"rtl":"ltr"}>
       {(Array.isArray(siteSettings.menuItems)&&siteSettings.menuItems.length?siteSettings.menuItems:['خانه','کیف پول','معامله','برداشت','دعوت دوستان','مأموریت‌ها','تاریخچه','تأیید هویت','تنظیمات']).filter(p=>p!=='برداشت').map(p=>
-        <button key={p} className={page===p?"active":""} onClick={()=>setPage(p)}><span className="nav-icon">
+        <button key={p} className={page===p?"active":""} onClick={()=>navigate(p)}><span className="nav-icon">
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" dangerouslySetInnerHTML={{__html: ({"خانه": "<path d=\"m3 10 9-7 9 7v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z\"/><path d=\"M9 21v-8h6v8\"/>", "کیف پول": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"15\" rx=\"3\"/><path d=\"M21 10h-6a2.5 2.5 0 0 0 0 5h6M16 12.5h.01\"/>", "معامله": "<path d=\"M3 3v18h18M6 15l5-6 4 4 6-8M16 5h5v5\"/>", "برداشت": "<path d=\"M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6\"/>", "دعوت دوستان": "<circle cx=\"9\" cy=\"7\" r=\"3\"/><path d=\"M2 21v-3a7 7 0 0 1 14 0v3M17 4a3 3 0 0 1 0 6M19 14a5 5 0 0 1 3 5v2\"/>", "مأموریت‌ها": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"5\"/><circle cx=\"12\" cy=\"12\" r=\"1\"/>", "تاریخچه": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l4 2\"/>", "تأیید هویت": "<path d=\"M12 3 3 7v5c0 5 4 8 9 10 5-2 9-5 9-10V7zM8 12l3 3 5-6\"/>", "تنظیمات": "<path d=\"m10 2 4 0 1 3 3 1 3 3-2 3 2 3-3 3-3 1-1 3h-4l-1-3-3-1-3-3 2-3-2-3 3-3 3-1z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>"})[p] || '<circle cx="12" cy="12" r="8"/>'}} />
 </span><small>{VELTRIX_MENU_LABELS[language]?.[p]||p}</small></button>
       )}
@@ -1982,8 +1980,8 @@ setMessage('');
             required
           />
           <p>{t("tradeFee")}: ۰٫۱٪</p>
-          <button className="submit" type="submit" disabled={tradeBusy||!token||!selectedMarketCoin||!['BTC','ETH','SOL'].includes(String(selectedMarketCoin.symbol||'').toUpperCase())}>
-            {tradeBusy?t("processing"):tradeSide==='BUY'?t('confirmBuy'):t('confirmSell')}
+          <button className="submit" type="submit" disabled={!token||!selectedMarketCoin||!['BTC','ETH','SOL'].includes(String(selectedMarketCoin.symbol||'').toUpperCase())}>
+            {tradeSide==='BUY'?t('confirmBuy'):t('confirmSell')}
           </button>
         </form>
         {tradeMessage&&<p role="status">{tradeMessage}</p>}

@@ -231,3 +231,34 @@ test('dashboard pending counts exclude completed items',async t=>{
  const r=await call('admin/stats',null,'admin');
  assert.deepEqual(r.data,{users:1,pendingKyc:1,pendingWithdrawals:1,activeMissions:1,ledgerEntries:0});
 });
+
+test('worker-only check verifies exact version, retries wallet credentials and rejects deployment drift',async()=>{
+ const {run}=await import("../scripts/veltrix-preflight.mjs");
+ const id='12345678-1234-1234-1234-123456789012';
+ const bindings=[{name:'DB',id:'b8b96f76-adfc-43ee-b00c-6e16230c30e6'},
+   ...'KYC_STORAGE TRON_SCAN_QUEUE AUTH_LIMITER ASSETS BREVO_API_KEY JWT_SECRET ADMIN_GATE_PASSWORD ADMIN_PASSWORD'.split(' ').map(name=>({name})),
+   ...'DEPOSITS_ENABLED PUBLIC_DEPOSITS_READY MANUAL_DEPOSITS_ENABLED DEPOSITS_PAUSED SCANNER_DRY_RUN CHAIN_CREDIT_ENABLED MAINTENANCE_MODE'.split(' ').map(name=>({name:'VELTRIX_'+name,text:String(['DEPOSITS_PAUSED','CHAIN_CREDIT_ENABLED'].includes(name))}))];
+ for(const mode of ['direct','settings','changed','wrong','split']){
+   const output=[],calls=[];
+   let n=0;
+   const mock=async(url,opts)=>{
+     calls.push(opts.method||'GET');
+     const ok=result=>Response.json({success:true,result});
+     if(url.endsWith('/api/health'))return Response.json({service:'crypto-wallet-api',ok:true,workerVersion:id,
+       hdV2Configured:true,financialScanner:true,publicDeposits:false,manualDeposits:false});
+     if(url.endsWith('/versions/'+id)){
+       if(opts.headers.Authorization==='Bearer secret-main'&&['direct','wrong'].includes(mode))
+         return ok({id:mode==='wrong'?'wrong':id,resources:{bindings}});
+       return new Response('private-body',{status:403});
+     }
+     if(url.endsWith('/settings'))return ok({bindings});
+     if(url.includes('/deployments?'))return ok({deployments:[{id:mode==='changed'?String(++n):'one',
+       versions:[{percentage:mode==='split'?50:100,version_id:id}]}]});
+     throw Error();
+   };
+   const pass=await run({CLOUDFLARE_WORKER_TOKEN:'secret-worker',CLOUDFLARE_API_TOKEN:' secret-main '},mock,(...args)=>output.push(args),true);
+   assert.equal(pass,['direct','settings'].includes(mode),mode);
+   assert.ok(calls.every(m=>m==='GET'));
+   assert.doesNotMatch(JSON.stringify(output),/secret-worker|secret-main|private-body/);
+ }
+});
