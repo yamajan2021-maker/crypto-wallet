@@ -365,6 +365,8 @@ async function requireAdmin(req, env) {
 
 const HD_FINGERPRINT='fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919';
 const FINANCIAL_BATCH=12;
+// Bound queue work independently of the once-per-minute scheduled run.
+const FINANCIAL_QUEUE_BATCH=6;
 
 async function depositState(env) {
   const key=String(env.VELTRIX_TRON_XPUB_V2||'').trim();
@@ -463,7 +465,8 @@ async function handleApi(req, env, ctx) {
       depositsPaused:state.paused,
       manualDeposits:env.VELTRIX_MANUAL_DEPOSITS_ENABLED==='true',
       financialScanner:state.financialScanner,
-      financialBatch:FINANCIAL_BATCH
+      financialBatch:FINANCIAL_BATCH,
+      financialQueueBatch:FINANCIAL_QUEUE_BATCH
     });
   }
 
@@ -2242,7 +2245,7 @@ export default {
       }
 
       if(await catchupDriverActive(env)){ message.ack(); continue; }
-      const result=await syncTronDeposits(env,dry ? 10 : FINANCIAL_BATCH);
+      const result=await syncTronDeposits(env,dry ? 10 : FINANCIAL_QUEUE_BATCH);
 
       // VELTRIX_BOUNDED_BUSY_RECOVERY
       if(result.skipped && result.reason==='SCANNER_BUSY'){

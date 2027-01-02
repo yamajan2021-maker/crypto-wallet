@@ -1,3 +1,4 @@
+import worker from "../cloudflare/worker.js";
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
@@ -234,4 +235,65 @@ test('empty blocks never query the retired address list',async t=>{
  const result=await syncTronDeposits(env,6);
  assert.equal(result.blocks,6);
  assert.equal(lookups,0);
+});
+
+function queueHarness(t){
+ const {db,env}=fixture();
+ t.after(()=>db.close());
+ const pending=[];
+ env.TRON_SCAN_QUEUE={async send(body,options){pending.push({body,options})}};
+ const cursor=()=>db.prepare("SELECT last_block FROM blockchain_scan_cursors WHERE network='TRC20'").get().last_block;
+ const cron=()=>worker.scheduled({cron:'* * * * *'},env);
+ async function consume(){
+   const {body}=pending.shift();
+   let acks=0;
+   await worker.queue({messages:[{body,ack(){acks++}}]},env);
+   assert.equal(acks,1);
+ }
+ return {db,env,pending,cursor,cron,consume};
+}
+
+test('scheduled scan covers 12 blocks, then at most three queues of six, without gaps',async t=>{
+ const {pending,cron,consume,cursor}=queueHarness(t);
+ mockChain(t,{confirmed:158});
+ await cron();
+ assert.equal(cursor(),112);
+ for(let i=1;i<=3;i++){
+   assert.equal(pending.length,1);
+   assert.equal(pending[0].body.hops,i);
+   await consume();
+   assert.equal(cursor(),112+6*i);
+ }
+ assert.equal(pending.length,0);
+ await cron();
+ for(let i=0;i<3;i++)await consume();
+ assert.equal(cursor(),158);
+ assert.equal(pending.length,0);
+});
+
+test('twenty new blocks per scheduled tick clear without another queue chain',async t=>{
+ const {pending,cron,consume,cursor}=queueHarness(t);
+ for(let n=1;n<=5;n++){
+   mockChain(t,{confirmed:100+20*n});
+   await cron();
+   await consume();
+   await consume();
+   assert.equal(cursor(),100+20*n);
+   assert.equal(pending.length,0);
+ }
+});
+
+test('lost queue delivery resumes from committed cursor on next scheduled tick',async t=>{
+ const {pending,cron,consume,cursor}=queueHarness(t);
+ mockChain(t,{confirmed:144});
+ await cron();
+ pending.shift();
+ assert.equal(cursor(),112);
+ await cron();
+ assert.equal(cursor(),124);
+ for(let i=0;i<3;i++)await consume();
+ assert.equal(cursor(),142);
+ await cron();
+ assert.equal(cursor(),144);
+ assert.equal(pending.length,0);
 });

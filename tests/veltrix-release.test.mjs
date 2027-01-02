@@ -52,6 +52,7 @@ test('pause, missing pause flag, or invalid wallet never advertise a public addr
    assert.equal(h.status,200);
    assert.equal(h.headers.get('cache-control'),'no-store');
    assert.equal(h.data.financialBatch,12);
+   assert.equal(h.data.financialQueueBatch,6);
    assert.equal(h.data.publicDeposits,false);
    assert.equal(h.data.depositsPaused,pause!=='false');
    assert.equal((await call('wallet/receive-address')).status,503);
