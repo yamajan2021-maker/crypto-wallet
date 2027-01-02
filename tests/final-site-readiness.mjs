@@ -6,6 +6,8 @@ import {emptyPaper,readPaper,paperOrder} from '../src/paper-trade.js';
 import {finalText} from '../src/final-i18n.js';
 const db=new DatabaseSync(':memory:');
 db.exec("CREATE TABLE users(id TEXT PRIMARY KEY,balance REAL,balance_units INTEGER,mission_starts TEXT,extra_json TEXT);CREATE TABLE missions(id TEXT PRIMARY KEY,data_json TEXT);CREATE TABLE ledger(id TEXT PRIMARY KEY,event_id TEXT UNIQUE,user_id TEXT,data_json TEXT);INSERT INTO users VALUES('u',0,0,'{}','{}')");
+db.exec(fs.readFileSync('migrations/veltrix-reward-budget.sql','utf8'));
+db.exec("UPDATE company_reward_budget SET available_units=5000000,enabled=1,funding_reference='mock-test-only' WHERE id=1");
 function prep(sql,args=[]){return {bind:(...a)=>prep(sql,a),first:async()=>db.prepare(sql).get(...args)??null,run:async()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}}),execute:()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}})}}
 const DB={prepare:prep,batch:async list=>{db.exec('BEGIN IMMEDIATE');try{const r=list.map(x=>x.execute());db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}};
 const m={id:'mission_a',title:'test',durationSeconds:5,reward:2.000001,active:true};
@@ -32,6 +34,7 @@ const results=await Promise.all([finishMission(DB,'u',m,raw,run,'start_1','tx_4'
 assert.equal(results.filter(x=>x.paid).length,1);
 assert.equal(db.prepare("SELECT balance_units FROM users WHERE id='u'").get().balance_units,2000001);
 assert.equal(db.prepare("SELECT COUNT(*) n FROM ledger").get().n,1);
+assert.equal(db.prepare("SELECT available_units FROM company_reward_budget").get().available_units,2999999);
 assert.equal(JSON.stringify(JSON.parse(db.prepare("SELECT mission_starts FROM users").get().mission_starts)),'{}');
 assert.equal(await beginMission(DB,'u',m,'start_3',when+6000),null);
 assert.equal(safeMissionLink('javascript:alert(1)'),null);
@@ -45,8 +48,9 @@ assert.throws(()=>paperOrder(b,{symbol:'BTC',side:'SELL',amount:1,price:100000,i
 const sold=paperOrder(b,{symbol:'BTC',side:'SELL',amount:b.coins.BTC,price:100000,id:'2',createdAt:'test'});
 assert.equal(sold.coins.BTC,0);assert.ok(sold.cash<10000);assert.equal(readPaper(JSON.stringify(sold)).cash,sold.cash);
 console.log('PASS: virtual practice buy/sell, insufficient balance, duplicate order, separate state');
-for(const lang of ['fa','en','ps','ar','ur','tr','ru','zh'])for(const k of ['paperTitle','virtualUSD','insufficientDemo','invalidOrder','demoRecorded','paperHelp','missionError','seconds','existingMissions','edit','cancel','save','active','inactive','timerNotice'])assert.notEqual(finalText(lang,k),k);
+for(const lang of ['fa','en','ps','ar','ur','tr','ru','zh'])for(const k of ['paperTitle','virtualUSD','insufficientDemo','invalidOrder','demoRecorded','paperHelp','missionError','seconds','existingMissions','edit','cancel','save','active','inactive','timerNotice','rewardsPaused','rewardConditional','verifiedReferrals','withdrawalNotice'])assert.notEqual(finalText(lang,k),k);
 const c=JSON.parse(fs.readFileSync('wrangler.jsonc','utf8'));
 assert.equal(c.vars.VELTRIX_CHAIN_CREDIT_ENABLED,'true');assert.equal(c.vars.VELTRIX_SCANNER_DRY_RUN,'false');assert.equal(c.vars.VELTRIX_DEPOSITS_PAUSED,'true');for(const key of ['VELTRIX_DEPOSITS_ENABLED','VELTRIX_MANUAL_DEPOSITS_ENABLED','VELTRIX_PUBLIC_DEPOSITS_READY'])assert.equal(c.vars[key],'false');
+assert.equal(c.vars.VELTRIX_FUNDED_REWARDS_ENABLED,'false');
 assert.ok(c.triggers.crons.includes('* * * * *'));assert.equal(c.queues.consumers[0].max_concurrency,1);
 console.log('PASS: eight-language additions and permanent scanner / closed public deposit gates');
