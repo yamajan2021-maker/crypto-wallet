@@ -35,6 +35,16 @@ assert.equal(await recordLegacyTransfers(DB,{height:100,hash,transfers},undefine
 assert.equal(db.prepare('SELECT COUNT(*) n FROM blockchain_legacy_events').get().n,1);
 assert.equal(db.prepare('SELECT balance_units FROM users').get().balance_units,0);
 console.log('PASS: retired V1 watched without credit, V2 only recipient matching, collisions blocked');
+await assert.rejects(creditConfirmedTransfer(DB,t2,r2,'expired-owner'));
+await assert.rejects(creditConfirmedTransfer(DB,{...t2,amountRaw:'999'},r2,'owner'));
+await assert.rejects(creditConfirmedTransfer(DB,t2,{...r2,receipt:{result:'FAILED'}},'owner'));
+db.exec("CREATE TRIGGER simulated_failure BEFORE INSERT ON ledger BEGIN SELECT RAISE(ABORT,'test rollback'); END;");
+await assert.rejects(creditConfirmedTransfer(DB,t2,r2,'owner'),/test rollback/);
+db.exec("DROP TRIGGER simulated_failure");
+assert.equal(db.prepare('SELECT COUNT(*) n FROM blockchain_deposits').get().n,0);
+assert.equal(db.prepare('SELECT COUNT(*) n FROM ledger').get().n,0);
+assert.equal(db.prepare('SELECT balance_units FROM users').get().balance_units,0);
+console.log('PASS: stale lock, incorrect amount, failed receipt, rollback after ledger failure');
 assert.equal((await creditConfirmedTransfer(DB,t2,r2,'owner')).credited,true);
 assert.equal((await creditConfirmedTransfer(DB,t2,r2,'owner')).duplicate,true);
 assert.equal(db.prepare('SELECT balance_units FROM users').get().balance_units,1234567);

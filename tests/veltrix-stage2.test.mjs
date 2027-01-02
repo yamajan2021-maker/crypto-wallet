@@ -1,0 +1,58 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {DatabaseSync} from 'node:sqlite';
+import {readFileSync} from 'node:fs';
+import {audit,checks} from '../scripts/veltrix-stage2.mjs';
+import {PAYOUT,CONTRACT} from '../secure-wallet/payout-proof.mjs';
+
+test('read-only financial audit detects inconsistent settlements and open jobs',t=>{
+ const db=new DatabaseSync(':memory:');
+ t.after(()=>db.close());
+ db.exec(`CREATE TABLE withdrawals(id TEXT PRIMARY KEY,user_id TEXT,data_json TEXT);
+ CREATE TABLE ledger(event_id TEXT,user_id TEXT,data_json TEXT);
+ CREATE TABLE users(id TEXT PRIMARY KEY);
+ CREATE TABLE receive_addresses_v2(network TEXT,wallet_fingerprint TEXT,derivation_index INTEGER);
+ CREATE TABLE hd_wallet_state_v2(network TEXT,wallet_fingerprint TEXT,next_index INTEGER);`);
+ for(const f of ['blockchain-d1','payout-outbox','payout-settlement'])
+   db.exec(readFileSync('migrations/veltrix-'+f+'.sql','utf8'));
+ const snapshot=()=>db.prepare(checks).get();
+ assert.equal(snapshot().payout_guards,5);
+ assert.equal(snapshot().bad_holds,0);
+ db.exec(`INSERT INTO withdrawals VALUES('a','u','{"status":"approved","amountUnits":10,"address":"test"}');
+ INSERT INTO blockchain_payout_jobs VALUES('b','test',10,'confirmed',lower(hex(zeroblob(32))),1,1);
+ INSERT INTO receive_addresses_v2 VALUES('TRC20','x',1);`);
+ assert.equal(snapshot().bad_holds,1);
+ assert.equal(snapshot().approved_to_review,1);
+ assert.equal(snapshot().bad_settlements,1);
+ assert.equal(snapshot().bad_hd_rows,1);
+ db.exec(`INSERT INTO ledger VALUES('withdrawal-hold:a','u','{"amountUnits":-10,"type":"withdrawal_hold"}');
+ INSERT INTO blockchain_payout_jobs VALUES('a','test',10,'reserved',NULL,1,1);`);
+ assert.equal(snapshot().bad_holds,0);
+ assert.equal(snapshot().approved_to_review,0);
+ assert.equal(snapshot().open_jobs,1);
+});
+test('treasury check uses the D1 address, rejects legacy, discloses no credentials',async()=>{
+ const legacy=readFileSync('secure-wallet/payout-signer.mjs','utf8').match(/const PAYOUT = '([^']+)'/)[1];
+ for(const address of [PAYOUT,legacy]){
+   const logs=[];
+   const pass=await audit({
+     read:name=>name==='.env'?'CLOUDFLARE_API_TOKEN=private-test':JSON.stringify({address,network:'TRON',cipher:'aes-256-gcm',kdf:'scrypt'}),
+     stat:()=>({mode:0o600,isFile:()=>true,size:500}),
+     log:(...a)=>logs.push(a.join(' ')),
+     send:async(url,opts)=>{
+       if(url.endsWith('/getnowblock'))return Response.json({block_header:{raw_data:{number:115}}});
+       assert.equal(JSON.parse(opts.body).sql,checks);
+       return Response.json({success:true,result:[{success:true,results:[{payout_guards:5,deposits_to_review:0,bad_holds:0,
+         approved_to_review:0,open_jobs:0,bad_settlements:0,bad_hd_rows:0,cursor:110}]}]});
+     },
+     load:()=>class {
+       trx={getBalance:async a=>{assert.equal(a,PAYOUT);return 100000000}};
+       contract(){return {at:async c=>{assert.equal(c,CONTRACT);return {balanceOf:a=>{assert.equal(a,PAYOUT);return {call:async()=>1n}}}}}}
+     }
+   });
+   assert.equal(pass,address===PAYOUT);
+   assert.ok(logs.includes('Keystore address target '+(address===PAYOUT?'D1':'LEGACY SQLITE')));
+   assert.ok(!logs.join('').includes(address));
+   assert.doesNotMatch(logs.join(''),/private-test/);
+ }
+});
