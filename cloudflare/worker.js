@@ -6,7 +6,7 @@ import {catchupDriverActive} from './tron-catchup-lease.js';
 import {toUnits} from './money.js';
 import {reserveApprovedWithdrawal} from './payout-outbox.js';
 // VELTRIX_REGISTRATION_UNITS
-import { deriveTronAddress } from '../server/hd-wallet/index.js';
+import {checkedReceiveAddress} from './receive-guard.js';
 import { sendVeltrixEmail, safeNotice } from './email-template.js';
 import { supportApi } from './support.js';
 import { Country, State } from 'country-state-city';
@@ -1127,63 +1127,12 @@ if (method === 'POST' && path === '/api/login') {
     }
 
     try {
-      // VELTRIX_HD_FINGERPRINT_GUARD
-      const expectedFingerprint = HD_FINGERPRINT;
-
-      const userId = auth.user.id;
-
-      const findAddress = () => DB.prepare(
-        `SELECT address,derivation_index FROM receive_addresses_v2
-         WHERE user_id=? AND asset='USDT' AND network='TRC20'`
-      ).bind(userId).first();
-
-      let existing = await findAddress();
-
-      if (!existing) {
-        const reserved = await DB.prepare(
-          `UPDATE hd_wallet_state_v2
-           SET next_index=next_index+1
-           WHERE network='TRC20' AND wallet_fingerprint=?
-           AND next_index>=1
-           AND next_index<2147483648
-           RETURNING next_index-1 AS idx`
-        ).bind(expectedFingerprint).first();
-
-        if (!reserved) {
-          throw new Error('HD allocation unavailable');
-        }
-
-        const index = Number(reserved.idx);
-        const address = deriveTronAddress(xpub,index);
-
-        await DB.prepare(
-          `INSERT INTO receive_addresses_v2
-           (user_id,asset,network,address,derivation_index,wallet_fingerprint,created_at)
-           VALUES (?,'USDT','TRC20',?,?,?,?)
-           ON CONFLICT(user_id,asset,network) DO NOTHING`
-        ).bind(userId,address,index,expectedFingerprint,Date.now()).run();
-
-        existing = await findAddress();
-      }
-
-      if (!existing) {
-        throw new Error('Address unavailable');
-      }
-
-      if (
-        deriveTronAddress(
-          xpub,
-          Number(existing.derivation_index)
-        ) !== existing.address
-      ) {
-        throw new Error('Stored HD address mismatch');
-      }
-
+      const address=await checkedReceiveAddress(env,auth.user.id,xpub,HD_FINGERPRINT);
       return json({
         available:true,
         asset:'USDT',
         network:'TRC20',
-        address:existing.address
+        address
       });
 
     } catch {

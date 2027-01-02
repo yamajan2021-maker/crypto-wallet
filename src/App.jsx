@@ -419,7 +419,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const [kycBack,setKycBack]=useState(null);
   const [amount,setAmount]=useState('');
   const [address,setAddress]=useState('');
-  const [network,setNetwork]=useState('TRC20');
+  const network='TRC20';
   const [profileName,setProfileName]=useState('');
   const [profilePhoto,setProfilePhoto]=useState('');
   const [userTheme,setUserTheme]=useState('dark');
@@ -1719,11 +1719,9 @@ setMessage('');
       {user?.kycStatus!=='verified'&&<p className="notice">{t("kycRequired")}</p>}
       <form onSubmit={submitWithdrawal}>
         <label>{t("amountUSDT")}</label>
-        <input type="number" min="0.00000001" step="0.00000001" value={amount} onChange={e=>setAmount(e.target.value)} required/>
+        <input type="number" min="0.000001" step="0.000001" value={amount} onChange={e=>setAmount(e.target.value)} required/>
         <label>{t("networkLabel")}</label>
-        <select value={network} onChange={e=>setNetwork(e.target.value)}>
-          <option>TRC20</option><option>ERC20</option><option>BEP20</option>
-        </select>
+        <input readOnly value={network}/>
         <label>{t("destinationAddress")}</label>
         <input value={address} onChange={e=>setAddress(e.target.value)} required/>
         <button className="submit">{t("submitRequest")}</button>
@@ -2263,6 +2261,20 @@ function DepositAddress({token,language}){
 
   useEffect(()=>()=>{ current.current?.abort(); },[token]);
 
+  useEffect(()=>{
+    if(!active?.expiresAt)return;
+    const expires=active.expiresAt;
+    const expire=()=>{
+      if(Date.now()>=expires)setReceived(prev=>prev?.expiresAt===expires?null:prev);
+    };
+    const timeout=setTimeout(expire,Math.max(0,expires-Date.now()));
+    document.addEventListener('visibilitychange',expire);
+    return ()=>{
+      clearTimeout(timeout);
+      document.removeEventListener('visibilitychange',expire);
+    };
+  },[active?.expiresAt]);
+
   async function loadReceiveAddress(){
     if(!token||receiveBusy)return;
     current.current?.abort();
@@ -2274,7 +2286,7 @@ function DepositAddress({token,language}){
       if(controller.signal.aborted)return;
       if(d.available===true && d.asset==='USDT' && d.network==='TRC20' &&
           typeof d.address==='string' && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(d.address)){
-        setReceived({session:token,address:d.address,status:'ready'});
+        setReceived({session:token,address:d.address,status:'ready',expiresAt:Date.now()+60000});
         return;
       }
     }catch{/* Never reuse the last address after a failed refresh. */}
@@ -2282,7 +2294,7 @@ function DepositAddress({token,language}){
   }
 
   async function copyReceiveAddress(){
-    if(!receiveAddress)return;
+    if(!receiveAddress||Date.now()>=active.expiresAt){setReceived(null);return;}
     let status='copied';
     try{await navigator.clipboard.writeText(receiveAddress);}
     catch{status='copyFailed';}
