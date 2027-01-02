@@ -107,7 +107,7 @@ export async function handleTronCatchup(
 
  try{
 
-  const r=await scan(env,18);
+  const r=await scan(env,12);
 
   return reply({
    ok:true,
@@ -125,6 +125,19 @@ export async function handleTronCatchup(
    error?.message||'UNKNOWN'
   );
 
-  return reply({ok:false},503);
+  const retryable=[
+ 'TRON_CONNECTION_FAILED',
+ 'TRON_RETRY_LIMIT',
+ 'TRON_REQUEST_BUDGET_EXHAUSTED',
+ 'SCANNER_DB_BUDGET_EXHAUSTED'
+ ].includes(error?.message);
+
+ return reply({
+  ok:false,
+  retryable,
+  reason:retryable?
+   'TEMPORARY_UNAVAILABLE':
+   'SCANNER_ERROR'
+ },503);
  }
 }

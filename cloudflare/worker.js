@@ -2306,7 +2306,7 @@ export default {
         continue;
       }
 
-      const result=await syncTronDeposits(env,dry ? 10 : 18);
+      const result=await syncTronDeposits(env,dry ? 10 : 12);
 
       // VELTRIX_BOUNDED_BUSY_RECOVERY
       if(result.skipped && result.reason==='SCANNER_BUSY'){
