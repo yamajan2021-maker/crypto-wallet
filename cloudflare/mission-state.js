@@ -46,8 +46,9 @@ export async function finishMission(DB,userId,mission,rawMission,run,startId,ent
     AND json_extract(${jsonState},?)<=?
     AND COALESCE(json_extract(extra_json,'$.status'),'active') NOT IN ('blocked','suspended')
     AND EXISTS(SELECT 1 FROM missions WHERE id=? AND data_json=? AND json_extract(data_json,'$.active')=1)
-    AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)`)
-   .bind(entryId,eventId,userId,JSON.stringify(entry),userId,Number(MAX_USDT_UNITS-units),p+'.startId',startId,p+'.startedAt',now-duration*1000,mission.id,rawMission,eventId),
+    AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)
+    AND EXISTS(SELECT 1 FROM company_reward_budget WHERE id=1 AND enabled=1 AND length(trim(funding_reference))>0 AND available_units>=?)`)
+   .bind(entryId,eventId,userId,JSON.stringify(entry),userId,Number(MAX_USDT_UNITS-units),p+'.startId',startId,p+'.startedAt',now-duration*1000,mission.id,rawMission,eventId,Number(units)),
   DB.prepare(`UPDATE users SET balance_units=balance_units+?,balance=(balance_units+?)/1000000.0,
    mission_starts=json_remove(${jsonState},?) WHERE id=?
    AND EXISTS(SELECT 1 FROM ledger WHERE id=? AND event_id=? AND user_id=?)`)
