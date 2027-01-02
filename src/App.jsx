@@ -278,6 +278,8 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   useEffect(()=>{localStorage.setItem('veltrix_hide_balance',hideBalance?'1':'0');},[hideBalance]);
   const shownBalance=value=>hideBalance?'••••••':value;
   const touchStartY=useRef(null);
+  const [token,setToken]=useState(()=>localStorage.getItem('cw_user_token')||'');
+  const [adminToken,setAdminToken]=useState(()=>sessionStorage.getItem('cw_admin_token')||'');
   const [mode,setMode]=useState('register');
   const [name,setName]=useState('');
   const [surname,setSurname]=useState('');
@@ -290,7 +292,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const [geoError,setGeoError]=useState(false);
 
   useEffect(()=>{
-    if(mode!=='register'||geoData)return;
+    if(token||adminToken||mode!=='register'||geoData)return;
     let active=true;
     import('./registration-geo.js')
       .then(data=>{
@@ -303,7 +305,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
         if(active)setGeoError(true);
       });
     return ()=>{active=false;};
-  },[mode,geoData]);
+  },[mode,geoData,token,adminToken]);
 
   const registrationCountries=geoData?
     geoData.Country.getAllCountries():[];
@@ -336,7 +338,6 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const [newPassword,setNewPassword]=useState('');
 
   const [refCode,setRefCode]=useState(()=>(new URLSearchParams(window.location.search).get("ref")||"").trim().toUpperCase());
-  const [token,setToken]=useState(()=>localStorage.getItem('cw_user_token')||'');
   const [user,setUser]=useState(null);
   const [page,setPage]=useState('خانه');
   const [message,setMessage]=useState(initialMessage);
@@ -345,7 +346,6 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const [gateToken,setGateToken]=useState('');
   const [adminEmail,setAdminEmail]=useState('');
   const [adminPassword,setAdminPassword]=useState('');
-  const [adminToken,setAdminToken]=useState(()=>sessionStorage.getItem('cw_admin_token')||'');
   const [adminStep,setAdminStep]=useState(0);
   const [adminUsers,setAdminUsers]=useState([]);
   const [adminResetPasswords,setAdminResetPasswords]=useState({});
