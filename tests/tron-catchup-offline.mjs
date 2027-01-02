@@ -220,3 +220,18 @@ test('provider rejects redirect without forwarding credentials or following it',
  assert.equal(calls,1);
  assert.equal(env[TRON_REQUEST_BUDGET].used,1);
 });
+
+test('empty blocks never query the retired address list',async t=>{
+ const {env,db}=fixture();
+ t.after(()=>db.close());
+ mockChain(t);
+ const original=env.DB.prepare;
+ let lookups=0;
+ env.DB.prepare=(sql,...args)=>{
+   if(/FROM receive_addresses\b/i.test(sql))lookups++;
+   return original(sql,...args);
+ };
+ const result=await syncTronDeposits(env,6);
+ assert.equal(result.blocks,6);
+ assert.equal(lookups,0);
+});

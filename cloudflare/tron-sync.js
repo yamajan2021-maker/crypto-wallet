@@ -82,11 +82,8 @@ export async function syncTronDeposits(env,limit=5){
 
  let lastRenew=Date.now();
  const prefetched=new Map();
- // The V1 address list is immutable after migration; load one bounded snapshot.
- const oldRows=await DB.prepare("SELECT address FROM receive_addresses WHERE asset='USDT' AND network='TRC20' LIMIT 257").all();
- if(!Array.isArray(oldRows.results))throw Error('RETIRED_ADDRESS_STATE_UNAVAILABLE');
- const retired=oldRows.results.length<=256?new Set(oldRows.results.map(r=>r.address)):null;
-
+ // Avoid the legacy address lookup for idle runs and empty blocks.
+ let retired;
   async function renewIfNeeded(){
    if(Date.now()-lastRenew>=20000){
     await renewTronLock(DB,owner,lockTTL);
@@ -117,7 +114,7 @@ let block;
   }
 
   const results=await Promise.allSettled(
-   heights.map(h=>scanBlock(env,h,null))
+   heights.map(h=>scanBlock(env,h,null,true))
   );
 
   for(let i=0;i<heights.length;i++){
@@ -152,6 +149,11 @@ let block;
       throw new Error('ADDRESS_STATE_UNAVAILABLE');
     }
 
+    if(block.transfers.length && retired===undefined){
+      const oldRows=await DB.prepare("SELECT address FROM receive_addresses WHERE asset='USDT' AND network='TRC20' LIMIT 257").all();
+      if(!Array.isArray(oldRows.results))throw Error('RETIRED_ADDRESS_STATE_UNAVAILABLE');
+      retired=oldRows.results.length<=256?new Set(oldRows.results.map(r=>r.address)):null;
+    }
     await recordLegacyTransfers(DB,block,undefined,retired);
 
       // VELTRIX_BATCH_ADDRESS_FILTER

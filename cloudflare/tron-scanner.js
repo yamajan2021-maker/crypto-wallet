@@ -1,7 +1,7 @@
 import {tronRequest,getConfirmedHeight} from './tron-provider.js';
 import {extractUsdtTransfers} from './tron-events.js';
 
-export async function scanBlock(env,height,previousHash=null){
+export async function scanBlock(env,height,previousHash=null,deferSender=false){
 
  if(!Number.isSafeInteger(height)||height<=0){
   throw new Error('INVALID_BLOCK_HEIGHT');
@@ -61,7 +61,7 @@ export async function scanBlock(env,height,previousHash=null){
 
   received.add(txid);
 
-  for(const transfer of extractUsdtTransfers(receipt,block)){
+  for(const transfer of extractUsdtTransfers(receipt,block,deferSender)){
 
    if(events.has(transfer.eventId)){
     throw new Error('DUPLICATE_EVENT');

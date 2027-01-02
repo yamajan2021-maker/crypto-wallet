@@ -9,7 +9,7 @@ const TOPIC='ddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef';
 const clean=v=>String(v||'')
  .replace(/^0x/i,'').toLowerCase();
 
-function decodeAddress(value){
+function addressTopic(value){
 
  const hex=clean(value);
 
@@ -17,6 +17,10 @@ function decodeAddress(value){
   throw new Error('INVALID_ADDRESS_TOPIC');
  }
 
+ return hex;
+}
+
+function decodeAddress(hex){
  const bytes=Buffer.from('41'+hex.slice(-40),'hex');
 
  const checksum=createHash('sha256').update(
@@ -39,7 +43,7 @@ function decodeAddress(value){
  return result;
 }
 
-export function extractUsdtTransfers(receipt,block){
+export function extractUsdtTransfers(receipt,block,deferSender=false){
 
  if(receipt?.receipt?.result!=='SUCCESS' ||
     receipt?.result==='FAILED'){
@@ -83,18 +87,27 @@ export function extractUsdtTransfers(receipt,block){
 
   if(amount===0n)continue;
 
-  transfers.push({
+  // Reject malformed topics now, even if the recipient is unknown.
+  const senderTopic=addressTopic(topics[1]);
+  const to=decodeAddress(addressTopic(topics[2]));
+  const transfer={
    eventId:`TRC20:${txHash}:${eventIndex}`,
    txHash,
    eventIndex,
    blockNumber,
    blockHash,
    contract:CONTRACT_BASE58,
-   from:decodeAddress(topics[1]),
-   to:decodeAddress(topics[2]),
+   to,
    amountRaw:amount.toString(),
    decimals:6
-  });
+  };
+  if(deferSender){
+   let sender;
+   Object.defineProperty(transfer,'from',{enumerable:true,get(){
+    return sender??=decodeAddress(senderTopic);
+   }});
+  }else transfer.from=decodeAddress(senderTopic);
+  transfers.push(transfer);
  }
 
  return transfers;

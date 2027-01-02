@@ -52,3 +52,12 @@ assert.equal(JSON.parse(db.prepare('SELECT data_json FROM ledger').get().data_js
 assert.throws(()=>db.exec("DELETE FROM receive_addresses_v2"));assert.throws(()=>db.exec("UPDATE receive_addresses_v2 SET derivation_index=2"));
 console.log('PASS: exact V2 chain credit, idempotency, immutable address');
 db.close();
+
+const lazy=extractUsdtTransfers(r2,block,true)[0];
+assert.deepEqual(lazy,t2);
+assert.equal(lazy.from,t2.from);
+assert.equal(lazy.from,t2.from);
+const corrupted=structuredClone(r2);
+corrupted.log[0].topics[1]='00';
+assert.throws(()=>extractUsdtTransfers(corrupted,block,true),/INVALID_ADDRESS_TOPIC/);
+console.log('PASS: deferred sender preserves all values and rejects malformed topics immediately');
