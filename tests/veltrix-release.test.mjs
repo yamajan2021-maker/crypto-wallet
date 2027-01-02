@@ -329,3 +329,39 @@ test('registration and recovery accept Persian, Arabic and Latin digits',async()
  assert.equal(verificationCode('٦٧٨٩٠١'),'678901');
  assert.equal(verificationCode('1۲٣-4۵۶'),'123456');
 });
+
+test('delivery probe requests at most one reset email without changing password or session',async t=>{
+ const {db,env}=setup(t);
+ const email='owner@example.invalid';
+ db.exec(`ALTER TABLE users ADD COLUMN email TEXT;
+ ALTER TABLE users ADD COLUMN password_hash TEXT;
+ CREATE TABLE password_reset_codes(email TEXT PRIMARY KEY,code_hash TEXT,expires_at INTEGER,attempts INTEGER,created_at INTEGER);`);
+ db.prepare("UPDATE users SET email=?,password_hash=?,extra_json=?").run(email,'local-only','{"sessionVersion":7}');
+ const snapshot=()=>db.prepare('SELECT * FROM users').get();
+ const before=snapshot();
+ const mail=[];
+ env.AUTH_LIMITER={limit:async()=>({success:true})};
+ env.BREVO_API_KEY='offline';
+ t.mock.method(globalThis,'fetch',async(url,init)=>{
+   mail.push({url,...JSON.parse(init.body)});
+   return Response.json({messageId:'local'});
+ });
+ const probe=async address=>{
+   const res=await worker.fetch(new Request('https://local.invalid/api/password/forgot',{
+     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:address})
+   }),env,{});
+   assert.equal(res.status,200);
+   return res.json();
+ };
+ const generic=await probe('absent@example.invalid');
+ assert.equal(mail.length,0);
+ assert.deepEqual(await probe(email),generic);
+ assert.deepEqual(await probe(email),generic);
+ assert.equal(mail.length,1);
+ assert.equal(mail[0].url,'https://api.brevo.com/v3/smtp/email');
+ assert.deepEqual(mail[0].to,[{email}]);
+ assert.equal(mail[0].subject,'VELTRIX WALLET | Password Reset Verification');
+ assert.match(mail[0].textContent,/Verification code: \d{6}/);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM password_reset_codes').get().n,1);
+ assert.deepEqual(snapshot(),before);
+});
