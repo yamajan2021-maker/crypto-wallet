@@ -1,3 +1,4 @@
+import {verificationCode} from './verification-code.js';
 import {clearSettledRequest} from './withdrawal-retry.js';
 import {emptyPaper,readPaper,paperOrder} from './paper-trade.js';
 import {finalText} from './final-i18n.js';
@@ -268,6 +269,22 @@ function VxNotificationSwitch({token,kind,label,language}){
   </div>;
 }
 
+function ResendCode({label,onResend,busy}){
+  const [remaining,setRemaining]=useState(60);
+  useEffect(()=>{
+    const until=Date.now()+60000;
+    const timer=setInterval(()=>{
+      const seconds=Math.max(0,Math.ceil((until-Date.now())/1000));
+      setRemaining(seconds);
+      if(!seconds)clearInterval(timer);
+    },1000);
+    return ()=>clearInterval(timer);
+  },[]);
+  return <button type="button" className="logout" disabled={busy||remaining>0} onClick={onResend}>
+    {label}{remaining>0?' ('+remaining+')':''}
+  </button>;
+}
+
 function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const pageDirection=VELTRIX_RTL.includes(language)?"rtl":"ltr";
   const AUTH_TEXT={en:["Register","Login","Create Account","Welcome","Full Name","Referral Code (Optional)","Email","Password","Please wait","Send Email Verification Code","Log In","Forgot your password?","Six-digit code sent to your email","Verifying...","Verify Email and Create Account","Change Registration Details"],fa:["ثبت‌نام","ورود","ایجاد حساب","خوش آمدید","نام کامل","کد دعوت (اختیاری)","ایمیل","رمز عبور","لطفاً صبر کنید","ارسال کد تأیید ایمیل","ورود به حساب","گذرواژه را فراموش کرده‌اید؟","کد شش‌رقمی ارسال‌شده به ایمیل","در حال تأیید...","تأیید ایمیل و ساخت حساب","تغییر اطلاعات ثبت‌نام"],ps:["ثبت‌نام","ننوتل","حساب جوړول","ښه راغلاست","بشپړ نوم","د بلنې کوډ (اختیاري)","برېښنالیک","پټنوم","مهرباني وکړئ انتظار وکړئ","د برېښنالیک تایید کوډ ولېږئ","ننوتل","پټنوم مو هېر شوی؟","شپږ عددي کوډ ستاسو برېښنالیک ته لېږل شوی","تایید روان دی...","برېښنالیک تایید او حساب جوړ کړئ","د ثبت معلومات بدل کړئ"],ar:["إنشاء حساب","تسجيل الدخول","إنشاء حساب جديد","مرحباً بك","الاسم الكامل","رمز الدعوة (اختياري)","البريد الإلكتروني","كلمة المرور","يرجى الانتظار","إرسال رمز التحقق","دخول","هل نسيت كلمة المرور؟","تم إرسال رمز من ستة أرقام إلى بريدك","جارٍ التحقق...","تأكيد البريد وإنشاء الحساب","تغيير بيانات التسجيل"],ur:["رجسٹر کریں","لاگ ان","اکاؤنٹ بنائیں","خوش آمدید","پورا نام","دعوتی کوڈ (اختیاری)","ای میل","پاس ورڈ","انتظار کریں","تصدیقی کوڈ بھیجیں","اکاؤنٹ میں داخل ہوں","پاس ورڈ بھول گئے؟","چھ ہندسوں کا کوڈ ای میل پر بھیجا گیا","تصدیق ہو رہی ہے...","ای میل کی تصدیق اور اکاؤنٹ بنائیں","رجسٹریشن کی معلومات تبدیل کریں"],tr:["Kayıt Ol","Giriş","Hesap Oluştur","Hoş Geldiniz","Ad Soyad","Davet Kodu (İsteğe Bağlı)","E-posta","Şifre","Lütfen bekleyin","E-posta Doğrulama Kodu Gönder","Hesaba Giriş","Şifrenizi mi unuttunuz?","E-postanıza gönderilen altı haneli kod","Doğrulanıyor...","E-postayı Doğrula ve Hesap Oluştur","Kayıt Bilgilerini Değiştir"],ru:["Регистрация","Вход","Создать аккаунт","Добро пожаловать","Полное имя","Код приглашения (необязательно)","Электронная почта","Пароль","Подождите","Отправить код подтверждения","Войти в аккаунт","Забыли пароль?","Шестизначный код отправлен на вашу почту","Проверка...","Подтвердить почту и создать аккаунт","Изменить данные регистрации"],zh:["注册","登录","创建账户","欢迎","姓名","邀请码（可选）","电子邮箱","密码","请稍候","发送邮箱验证码","登录账户","忘记密码？","已向您的邮箱发送六位验证码","正在验证...","验证邮箱并创建账户","修改注册信息"]};
@@ -332,6 +349,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const [changingPassword,setChangingPassword]=useState(false);
 
   const [registerStep,setRegisterStep]=useState(0);
+  const [codeGeneration,setCodeGeneration]=useState(0);
   const [registerCode,setRegisterCode]=useState('');
   const [forgotStep,setForgotStep]=useState(0);
   const [resetCode,setResetCode]=useState('');
@@ -669,6 +687,7 @@ function WalletApp({language,setLanguage,resetSession,initialMessage}){
             email,password,referralCode:refCode
           })
         });
+        setRegisterCode('');setCodeGeneration(n=>n+1);
         setRegisterStep(1);setMessage(d.message||'کد تأیید به ایمیل شما ارسال شد.');return;
       }
       const d=await request('/login','',{method:'POST',body:JSON.stringify({email,password})});
@@ -1284,7 +1303,10 @@ function logout(){
         </div>
         {k.status==='pending'&&<>
           <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'approve'})}>{vxUi("تأیید",language)}</button>
-          <button onClick={()=>adminAction('/admin/kyc/'+k.id+'/review',{action:'reject'})}>{vxUi("رد",language)}</button>
+          <button onClick={()=>{
+            const reason=window.prompt(t('reviewReason'));
+            if(reason!==null)adminAction('/admin/kyc/'+k.id+'/review',{action:'reject',reason:reason.trim()});
+          }}>{vxUi("رد",language)}</button>
         </>}
         {k.status!=='pending'&&<small>{t('status')}: {['pending','approved','rejected'].includes(k.status)?t(k.status):k.status}</small>}
       </div>)}
@@ -1389,10 +1411,11 @@ function logout(){
         {mode==='register'&&registerStep===1 ? <>
           <form onSubmit={verifyRegistration}>
             <label>{t("emailResetCode")}</label>
-            <input inputMode="numeric" autoComplete="one-time-code" maxLength="6" value={registerCode} onChange={e=>setRegisterCode(e.target.value.replace(/\D/g,'').slice(0,6))} required/>
+            <input inputMode="numeric" autoComplete="one-time-code" maxLength="6" value={registerCode} onChange={e=>setRegisterCode(verificationCode(e.target.value))} required/>
             <button className="submit" disabled={busy||registerCode.length!==6}>{busy?at(13):at(14)}</button>
           </form>
-          <button type="button" className="logout" onClick={()=>{setRegisterStep(0);setRegisterCode('');setMessage('');}}>{t("editRegistration")}</button>
+          <ResendCode key={codeGeneration} label={t('resendCode')} onResend={auth} busy={busy}/>
+          <button type="button" className="logout" disabled={busy} onClick={()=>{setRegisterStep(0);setRegisterCode('');setMessage('');}}>{t("editRegistration")}</button>
         </> : <form onSubmit={auth}>
           {mode==='register'&&<>
             <label>{at(4)}</label>
@@ -1520,7 +1543,7 @@ setMessage('');
         <h2>{t("resetPasswordTitle")}</h2>
         <form onSubmit={submitPasswordReset}>
           <label>{t("emailResetCode")}</label>
-          <input inputMode="numeric" maxLength="6" value={resetCode} onChange={e=>setResetCode(e.target.value.replace(/\D/g,'').slice(0,6))} required/>
+          <input inputMode="numeric" maxLength="6" value={resetCode} onChange={e=>setResetCode(verificationCode(e.target.value))} required/>
           <label>{t("newPassword")}</label>
           <input type="password" minLength="8" value={newPassword} onChange={e=>setNewPassword(e.target.value)} required/>
           <button className="submit" disabled={busy}>{busy?t('pleaseWait'):t('changePassword')}</button>

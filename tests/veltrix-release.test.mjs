@@ -147,6 +147,7 @@ test('registration, one-use email code, login and private KYC upload with fake e
  env.BREVO_API_KEY='offline';
  env.KYC_STORAGE={
    async put(k,stream){objects.set(k,await new Response(stream).arrayBuffer())},
+   async get(k){return objects.has(k)?{body:objects.get(k),httpMetadata:{contentType:'image/png'}}:null},
    async delete(k){objects.delete(k)}
  };
  t.mock.method(globalThis,'fetch',async(url,options)=>{
@@ -162,12 +163,25 @@ test('registration, one-use email code, login and private KYC upload with fake e
  const email='registration@example.invalid',password=crypto.randomUUID();
  const signup={name:'Test',surname:'Account',country:'US',province:'California',mobile:'+12025550123',email,password};
  assert.equal((await post('register',signup)).status,200);
- const code=inbox[0].textContent.match(/Verification code: (\d{6})/)[1];
+ assert.equal((await post('register',signup)).status,429);
+ assert.equal(inbox.length,1);
+ db.exec('UPDATE pending_registrations SET created_at=0,expires_at=0');
+ const expired=inbox[0].textContent.match(/Verification code: (\d{6})/)[1];
+ assert.equal((await post('register/verify',{email,code:expired})).status,400);
+ assert.equal((await post('register',signup)).status,200);
+ const code=inbox[1].textContent.match(/Verification code: (\d{6})/)[1];
  const wrong=code==='123456'?'654321':'123456';
  assert.equal((await post('register/verify',{email,code:wrong})).status,400);
- const verified=await post('register/verify',{email,code});
- assert.equal(verified.status,201);
+ for(let i=1;i<5;i++)
+   assert.equal((await post('register/verify',{email,code:wrong})).status,400);
  assert.equal((await post('register/verify',{email,code})).status,400);
+ assert.equal(db.prepare('SELECT count(*) n FROM users').get().n,0);
+ db.exec('UPDATE pending_registrations SET created_at=0');
+ assert.equal((await post('register',signup)).status,200);
+ const latest=inbox.at(-1).textContent.match(/Verification code: (\d{6})/)[1];
+ const verified=await post('register/verify',{email,code:latest});
+ assert.equal(verified.status,201);
+ assert.equal((await post('register/verify',{email,code:latest})).status,400);
  const login=await post('login',{email,password});
  assert.equal(login.status,200);
  const {token,user}=await login.json();
@@ -178,10 +192,55 @@ test('registration, one-use email code, login and private KYC upload with fake e
  for(const [k,v] of Object.entries({fullName:'Test Account',country:'US',documentType:'id',documentNumber:'SAMPLE'}))data.set(k,v);
  const sample=new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')],{type:'image/png'});
  for(const key of ['selfie','documentFront','documentBack'])data.set(key,sample,'test.png');
+ const put=env.KYC_STORAGE.put;
+ env.KYC_STORAGE.put=async(k,stream)=>{
+   if(k.endsWith('/documentFront'))throw Error('simulated storage outage');
+   return put(k,stream);
+ };
+ assert.equal((await post('kyc',data,token)).status,503);
+ assert.equal(objects.size,0);
+ assert.equal(db.prepare('SELECT kyc_status FROM users').get().kyc_status,'not_verified');
+ env.KYC_STORAGE.put=put;
  assert.equal((await post('kyc',data,token)).status,201);
  assert.equal((await post('kyc',data,token)).status,409);
  assert.equal(objects.size,3);
  assert.equal(db.prepare('SELECT kyc_status FROM users').get().kyc_status,'pending');
+ const admin=jwt.sign({role:'admin',av:'initial',sub:'admin'},env.JWT_SECRET,{issuer:'crypto-wallet-api',expiresIn:90});
+ const get=(path,bearer)=>worker.fetch(new Request('https://local.invalid/api/'+path,{
+   headers:{Authorization:'Bearer '+bearer}
+ }),env,{waitUntil:task=>tasks.push(task)});
+ const profile=async()=> (await (await get('me',token)).json()).user;
+ const list=async()=> (await (await get('admin/kyc',admin)).json()).submissions;
+ const first=(await list())[0];
+ const photo='admin/kyc/'+first.id+'/photo/selfie';
+ assert.equal((await get(photo,token)).status,401);
+ const image=await get(photo,admin);
+ assert.equal(image.status,200);
+ assert.match(image.headers.get('cache-control'),/no-store/);
+ assert.deepEqual(await image.arrayBuffer(),await sample.arrayBuffer());
+ const review='admin/kyc/'+first.id+'/review';
+ assert.equal((await post(review,{action:'reject',reason:'x'.repeat(501)},admin)).status,400);
+ const reason='Please upload a clearer front image.';
+ assert.equal((await post(review,{action:'reject',reason},admin)).status,200);
+ assert.equal((await profile()).kycRejectReason,reason);
+ assert.equal((await post(review,{action:'approve'},admin)).status,404);
+ data.set('documentType','passport');
+ data.delete('documentBack');
+ assert.equal((await post('kyc',data,token)).status,201);
+ const second=(await list()).find(r=>r.status==='pending');
+ assert.ok(second&&second.id!==first.id);
+ const approval='admin/kyc/'+second.id+'/review';
+ assert.equal((await post(approval,{action:'approve'},admin)).status,200);
+ const verifiedProfile=await profile();
+ assert.equal(verifiedProfile.kycStatus,'verified');
+ assert.equal(verifiedProfile.kycRejectReason,'');
+ assert.equal(verifiedProfile.verifiedName,'Test Account');
+ assert.equal((await post(approval,{action:'reject'},admin)).status,404);
+ assert.equal((await post('kyc',data,token)).status,409);
+ assert.equal(objects.size,5);
+ assert.ok(inbox.some(m=>m.subject.includes('Verification Rejected')));
+ assert.ok(inbox.some(m=>m.subject.includes('Verification Approved')));
+ assert.ok(inbox.every(m=>!m.textContent.includes('SAMPLE')&&!m.textContent.includes(reason)));
  await Promise.all(tasks);
 });
 
@@ -262,4 +321,11 @@ test('worker-only check verifies exact version, retries wallet credentials and r
    assert.ok(calls.every(m=>m==='GET'));
    assert.doesNotMatch(JSON.stringify(output),/secret-worker|secret-main|private-body/);
  }
+});
+
+test('registration and recovery accept Persian, Arabic and Latin digits',async()=>{
+ const {verificationCode}=await import('../src/verification-code.js');
+ assert.equal(verificationCode('۰۱۲۳۴۵'),'012345');
+ assert.equal(verificationCode('٦٧٨٩٠١'),'678901');
+ assert.equal(verificationCode('1۲٣-4۵۶'),'123456');
 });

@@ -1653,10 +1653,11 @@ return json({
       const body = await readBody(req);
       if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
 
-      const submissions = await getKyc(DB);
-      const sub = submissions.find(x => x.id === decodeURIComponent(kycMatch[1]));
+      const submissionId=decodeURIComponent(kycMatch[1]);
+      const row=await DB.prepare('SELECT user_id,data_json FROM kyc_submissions WHERE id=?').bind(submissionId).first();
+      const sub=row && parseJSON(row.data_json,null);
 
-      if (!sub || sub.status !== 'pending') {
+      if (!sub || sub.id!==submissionId || sub.userId!==row.user_id || sub.status !== 'pending') {
         return json({ message: 'درخواست پیدا نشد یا قبلاً بررسی شده است.' }, 404);
       }
 
@@ -1669,6 +1670,11 @@ return json({
       if (!user) return json({ message: 'کاربر پیدا نشد.' }, 404);
 
       sub.status = action === 'approve' ? 'approved' : 'rejected';
+      if(action==='reject'){
+        const reason=String(body.reason??'').trim();
+        if(reason.length>500)return json({message:'دلیل رد باید حداکثر ۵۰۰ حرف باشد.'},400);
+        sub.reason=reason;
+      }
       sub.reviewedAt = now();
       sub.reviewId = id('review_');
 

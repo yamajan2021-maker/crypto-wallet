@@ -63,3 +63,14 @@ Object.assign(VELTRIX_TRANSLATIONS.tr, {"informationUpdated": "Bilgiler güncell
 Object.assign(VELTRIX_TRANSLATIONS.ru, {"informationUpdated": "Информация обновлена.", "referralCodeCopied": "Код приглашения скопирован.", "referralLinkCopied": "Ссылка приглашения скопирована.", "clipboardFailed": "Не удалось скопировать."});
 
 Object.assign(VELTRIX_TRANSLATIONS.zh, {"informationUpdated": "信息已成功更新。", "referralCodeCopied": "邀请码已复制。", "referralLinkCopied": "邀请链接已复制。", "clipboardFailed": "复制失败。"});
+
+for(const [lang,[resendCode,reviewReason]] of Object.entries({
+  en:['Resend code','Reason for rejection shown to the applicant (optional)'],
+  fa:['ارسال دوبارهٔ کد','دلیل رد که به متقاضی نمایش داده می‌شود (اختیاری)'],
+  ps:['کوډ بیا ولېږئ','د رد دلیل چې غوښتونکي ته ښودل کېږي (اختیاري)'],
+  ar:['إعادة إرسال الرمز','سبب الرفض الذي يظهر لمقدم الطلب (اختياري)'],
+  ur:['کوڈ دوبارہ بھیجیں','مسترد کرنے کی وجہ جو درخواست دہندہ کو دکھائی جائے گی (اختیاری)'],
+  tr:['Kodu tekrar gönder','Başvuru sahibine gösterilecek ret nedeni (isteğe bağlı)'],
+  ru:['Отправить код повторно','Причина отказа для заявителя (необязательно)'],
+  zh:['重新发送验证码','向申请人显示的拒绝原因（可选）']
+})) Object.assign(VELTRIX_TRANSLATIONS[lang],{resendCode,reviewReason});
