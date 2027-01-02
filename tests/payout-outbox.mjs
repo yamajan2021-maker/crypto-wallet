@@ -3,10 +3,10 @@ import {DatabaseSync} from 'node:sqlite';
 import fs from 'node:fs';
 import {reserveApprovedWithdrawal} from '../cloudflare/payout-outbox.js';
 const db=new DatabaseSync(':memory:');
-db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,kyc_status TEXT,balance_units INTEGER);
+db.exec(`CREATE TABLE users(id TEXT PRIMARY KEY,kyc_status TEXT,balance_units INTEGER,extra_json TEXT);
 CREATE TABLE withdrawals(id TEXT PRIMARY KEY,user_id TEXT,data_json TEXT);
 CREATE TABLE ledger(id TEXT PRIMARY KEY,event_id TEXT UNIQUE,user_id TEXT,data_json TEXT);
-INSERT INTO users VALUES('u','verified',999999);`);
+INSERT INTO users VALUES('u','verified',999999,'{}');`);
 db.exec(fs.readFileSync('migrations/veltrix-payout-outbox.sql','utf8'));
 function prepare(sql,args=[]){return {bind:(...a)=>prepare(sql,a),run:()=>({meta:{changes:Number(db.prepare(sql).run(...args).changes)}})}}
 const DB={prepare,batch:async statements=>{db.exec('BEGIN IMMEDIATE');try{const r=statements.map(s=>s.run());db.exec('COMMIT');return r}catch(e){db.exec('ROLLBACK');throw e}}};

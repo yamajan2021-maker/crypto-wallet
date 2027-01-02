@@ -53,8 +53,8 @@ export async function runStabilityCheck(controller,env){
 
   const state=await DB.prepare(`
    SELECT last_block,
-   (SELECT COUNT(*) FROM blockchain_deposits) AS deposits,
-   (SELECT COUNT(*) FROM blockchain_payout_jobs) AS payouts,
+   EXISTS(SELECT 1 FROM blockchain_deposits) AS deposits,
+   EXISTS(SELECT 1 FROM blockchain_payout_jobs) AS payouts,
    (SELECT COUNT(*) FROM blockchain_legacy_events) AS legacy_events
    FROM blockchain_scan_cursors
    WHERE network='TRC20'

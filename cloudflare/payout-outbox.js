@@ -19,7 +19,8 @@ export async function reserveApprovedWithdrawal(DB, row, validateAddress, timest
     EXISTS(SELECT 1 FROM withdrawals
       WHERE id=? AND user_id=? AND data_json=?)
     AND EXISTS(SELECT 1 FROM users
-      WHERE id=? AND kyc_status='verified')
+      WHERE id=? AND kyc_status='verified'
+      AND COALESCE(json_extract(extra_json,'$.status'),'active')='active')
     AND EXISTS(SELECT 1 FROM ledger
       WHERE event_id=? AND user_id=?
       AND json_extract(data_json,'$.type')='withdrawal_hold'

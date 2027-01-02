@@ -29,7 +29,7 @@ const now = () => new Date().toISOString();
 const id = (p = '') => p + crypto.randomUUID().replace(/-/g, '').slice(0, 18);
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status,
-  headers: { ...CORS, 'Content-Type': 'application/json' }
+  headers: { ...CORS, 'Content-Type': 'application/json', 'Cache-Control':'no-store' }
 });
 
 
@@ -286,7 +286,7 @@ async function authenticate(req, env, role) {
 
 async function getUserItems(DB, table, userId) {
   const result = await DB.prepare(
-    `SELECT data_json FROM ${table} WHERE user_id=? ORDER BY rowid DESC`
+    `SELECT data_json FROM ${table} WHERE user_id=? ORDER BY rowid DESC${table==='ledger'?' LIMIT 100':''}`
   ).bind(userId).all();
   return (result.results || []).map(x => parseJSON(x.data_json, {}));
 }
@@ -432,6 +432,22 @@ async function requireAdmin(req, env) {
   };
 }
 
+const HD_FINGERPRINT='fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919';
+const FINANCIAL_BATCH=12;
+
+async function depositState(env) {
+  const key=String(env.VELTRIX_TRON_XPUB_V2||'').trim();
+  const bytes=await crypto.subtle.digest('SHA-256', encoder.encode(key));
+  const hdV2Configured=Array.from(new Uint8Array(bytes), b=>b.toString(16).padStart(2,'0')).join('')===HD_FINGERPRINT;
+  const financialScanner=env.VELTRIX_SCANNER_DRY_RUN==='false' &&
+    env.VELTRIX_CHAIN_CREDIT_ENABLED==='true' && env.VELTRIX_MAINTENANCE_MODE==='false';
+  const paused=env.VELTRIX_DEPOSITS_PAUSED!=='false';
+  const ready=financialScanner && hdV2Configured && !paused;
+  const publicDeposits=ready && env.VELTRIX_DEPOSITS_ENABLED==='true' &&
+    env.VELTRIX_PUBLIC_DEPOSITS_READY==='true';
+  return {ready,publicDeposits,hdV2Configured,financialScanner,paused};
+}
+
 async function handleApi(req, env, ctx) {
   const DB = env.DB;
   const url = new URL(req.url);
@@ -506,14 +522,17 @@ async function handleApi(req, env, ctx) {
   }
 
   if (method === 'GET' && path === '/api/health') {
+    const state=await depositState(env);
     return json({
       ok:true,service:'crypto-wallet-api',time:now(),
       release:'trc20-hd-v2',siteRevision:'wallet-ui-r2',scannerCatchupHops:3,scannerTurboBuild:'turbo-v2',
-      hdV2Configured: Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(String(env.VELTRIX_TRON_XPUB_V2||'').trim()))),b=>b.toString(16).padStart(2,'0')).join('') === 'fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919',
+      hdV2Configured:state.hdV2Configured,
       workerVersion:env.VELTRIX_VERSION_METADATA?.id||null,
-      publicDeposits:env.VELTRIX_DEPOSITS_ENABLED==='true'&&env.VELTRIX_PUBLIC_DEPOSITS_READY==='true',
+      publicDeposits:state.publicDeposits,
+      depositsPaused:state.paused,
       manualDeposits:env.VELTRIX_MANUAL_DEPOSITS_ENABLED==='true',
-      financialScanner:env.VELTRIX_SCANNER_DRY_RUN==='false'&&env.VELTRIX_CHAIN_CREDIT_ENABLED==='true'
+      financialScanner:state.financialScanner,
+      financialBatch:FINANCIAL_BATCH
     });
   }
 
@@ -1147,14 +1166,7 @@ if (method === 'POST' && path === '/api/login') {
 
     const xpub = String(env.VELTRIX_TRON_XPUB_V2 || '').trim();
 
-    const financialReady =
-      env.VELTRIX_SCANNER_DRY_RUN === 'false' &&
-      env.VELTRIX_CHAIN_CREDIT_ENABLED === 'true';
-
-    const publicEnabled =
-      env.VELTRIX_DEPOSITS_ENABLED === 'true' &&
-      env.VELTRIX_PUBLIC_DEPOSITS_READY === 'true';
-
+    const state=await depositState(env);
     const pilotHash = String(
       env.VELTRIX_PILOT_USER_HASH || ''
     ).trim();
@@ -1172,10 +1184,7 @@ if (method === 'POST' && path === '/api/login') {
       ).join('') === pilotHash;
 
     if (
-      env.VELTRIX_DEPOSITS_PAUSED === 'true' ||
-      !financialReady ||
-      !xpub ||
-      (!publicEnabled && !pilotEnabled)
+      !state.ready || (!state.publicDeposits && !pilotEnabled)
     ) {
       return json({
         available: false,
@@ -1185,22 +1194,7 @@ if (method === 'POST' && path === '/api/login') {
 
     try {
       // VELTRIX_HD_FINGERPRINT_GUARD
-      const expectedFingerprint =
-        'fa7d1a5c8ab69e512e3e23fdd129cb7efd1ec440d0a82bb60b8dccbdd697b919';
-
-      const digest = await crypto.subtle.digest(
-        'SHA-256',
-        new TextEncoder().encode(xpub)
-      );
-
-      const fingerprint = Array.from(
-        new Uint8Array(digest),
-        b => b.toString(16).padStart(2,'0')
-      ).join('');
-
-      if (fingerprint !== expectedFingerprint) {
-        throw new Error('HD wallet fingerprint mismatch');
-      }
+      const expectedFingerprint = HD_FINGERPRINT;
 
       const userId = auth.user.id;
 
@@ -1275,11 +1269,7 @@ if (method === 'POST' && path === '/api/login') {
       balance: Number(auth.user.balance || 0),
       currency: 'USDT',
       deposits: await getUserDeposits(DB,auth.user.id),
-      notice: env.VELTRIX_DEPOSITS_ENABLED==='true'&&
-        env.VELTRIX_PUBLIC_DEPOSITS_READY==='true'&&
-        env.VELTRIX_DEPOSITS_PAUSED!=='true'&&
-        env.VELTRIX_SCANNER_DRY_RUN==='false'&&
-        env.VELTRIX_CHAIN_CREDIT_ENABLED==='true'
+      notice: (await depositState(env)).publicDeposits
         ? '' : 'دریافت USDT TRC20 هنوز فعال نشده است.'
     });
   }
@@ -1336,7 +1326,7 @@ if (method === 'POST' && path === '/api/login') {
 if (method === 'GET' && path === '/api/history') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
-    return json({ transactions: (await getUserItems(DB, 'ledger', auth.user.id)).slice(0, 100) });
+    return json({ transactions: await getUserItems(DB, 'ledger', auth.user.id) });
   }
 
   if (method === 'GET' && path === '/api/referral') {
@@ -1470,7 +1460,9 @@ await sendFinancialNotice(env,auth.user.id,'deposit',deposit.amount,'ثبت شد
     const body = await readBody(req);
     if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
 
-    const amount = Number(body.amount);
+    const amount = typeof body.amount==='number' ||
+      (typeof body.amount==='string' && /^\d+(?:\.\d{1,6})?$/.test(body.amount))
+      ? Number(body.amount) : NaN;
     const address = String(body.address || '').trim();
     const network = String(body.network || '').trim().toUpperCase();
 
@@ -1540,6 +1532,7 @@ await sendFinancialNotice(env,auth.user.id,'deposit',deposit.amount,'ثبت شد
 
     try {
       amountUnits = Number(toUnits(amount.toFixed(6)));
+      if(typeof body.amount==='string' && toUnits(body.amount)!==BigInt(amountUnits)) throw Error('PRECISION');
       if (!Number.isSafeInteger(amountUnits) || amountUnits <= 0) {
         throw new Error('INVALID_AMOUNT');
       }
@@ -1577,7 +1570,8 @@ await sendFinancialNotice(env,auth.user.id,'deposit',deposit.amount,'ثبت شد
         `INSERT INTO withdrawals (id,user_id,data_json)
          SELECT ?,?,? FROM users
          WHERE id=? AND balance_units>=?
-         AND kyc_status='verified'`
+         AND kyc_status='verified'
+         AND COALESCE(json_extract(extra_json,'$.status'),'active')='active'`
       ).bind(
         withdrawal.id, user.id,
         JSON.stringify(withdrawal),
@@ -1620,7 +1614,7 @@ await sendFinancialNotice(env,auth.user.id,'deposit',deposit.amount,'ثبت شد
       const existing = await findExisting();
       if(existing) return replay(existing);
       return json({
-        message: 'موجودی کافی نیست یا حساب واجد شرایط برداشت نیست.'
+        code:'WITHDRAWAL_NOT_CREATED', message: 'موجودی کافی نیست یا حساب واجد شرایط برداشت نیست.'
       }, 409);
     }
 
@@ -1701,17 +1695,17 @@ return json({
     if (method === 'GET' && path === '/api/admin/stats') {
       const [users, kyc, withdrawals, missions, ledger] = await Promise.all([
         DB.prepare('SELECT COUNT(*) AS n FROM users').first(),
-        getKyc(DB),
-        getWithdrawals(DB),
-        getMissions(DB),
+        DB.prepare("SELECT COUNT(*) AS n FROM kyc_submissions WHERE json_extract(data_json,'$.status')='pending'").first(),
+        DB.prepare("SELECT COUNT(*) AS n FROM withdrawals WHERE json_extract(data_json,'$.status')='pending'").first(),
+        DB.prepare("SELECT COUNT(*) AS n FROM missions WHERE json_extract(data_json,'$.active')=1").first(),
         DB.prepare('SELECT COUNT(*) AS n FROM ledger').first()
       ]);
 
       return json({
         users: Number(users?.n || 0),
-        pendingKyc: kyc.filter(x => x.status === 'pending').length,
-        pendingWithdrawals: withdrawals.filter(x => x.status === 'pending').length,
-        activeMissions: missions.filter(x => x.active).length,
+        pendingKyc: Number(kyc?.n || 0),
+        pendingWithdrawals: Number(withdrawals?.n || 0),
+        activeMissions: Number(missions?.n || 0),
         ledgerEntries: Number(ledger?.n || 0)
       });
     }
@@ -2061,8 +2055,13 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
       if (!body) return json({ message: 'اطلاعات نامعتبر است.' }, 400);
 
       const withdrawalId = decodeURIComponent(withdrawalMatch[1]);
-      const withdrawals = await getWithdrawals(DB);
-      const withdrawal = withdrawals.find(x => x.id === withdrawalId);
+      const persisted=await DB.prepare(
+        'SELECT id,user_id,data_json FROM withdrawals WHERE id=?'
+      ).bind(withdrawalId).first();
+      const withdrawal=persisted ? JSON.parse(persisted.data_json) : null;
+      if (withdrawal && (withdrawal.id!==withdrawalId || withdrawal.userId!==persisted.user_id)) {
+        return json({message:'درخواست برداشت نیازمند بررسی مالی است.'},409);
+      }
 
       if (!withdrawal || withdrawal.status !== 'pending') {
         return json({ message: 'درخواست پیدا نشد یا قبلاً بررسی شده است.' }, 404);
@@ -2079,9 +2078,6 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
       // VELTRIX_D1_PAYOUT_RESERVATION
       if(action==='approve'){
         try {
-          const persisted=await DB.prepare(
-            'SELECT id,user_id,data_json FROM withdrawals WHERE id=?'
-          ).bind(withdrawal.id).first();
           await reserveApprovedWithdrawal(DB,persisted,isValidTronAddress);
         } catch(error) {
           console.error('VELTRIX_PAYOUT_RESERVATION_FAILED');
@@ -2098,6 +2094,7 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
       withdrawal.reviewedAt = now();
 
       const statements = [];
+      const refundId=id('tx_');
 
     if (action === 'reject') {
       const amount = Number(withdrawal.amount);
@@ -2131,7 +2128,7 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
       const eventId = `withdrawal-refund:${withdrawal.id}`;
 
       const entry = {
-        id: id('tx_'),
+        id: refundId,
         eventId,
         userId: user.id,
         type: 'withdrawal_refund',
@@ -2149,15 +2146,22 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
            SELECT ?,?,?,?
            WHERE EXISTS (
              SELECT 1 FROM withdrawals
-             WHERE id=? AND user_id=?
-             AND json_extract(data_json,'$.status')='pending'
+             WHERE id=? AND user_id=? AND data_json=?
              AND NOT EXISTS(SELECT 1 FROM blockchain_payout_jobs
                WHERE withdrawal_id=withdrawals.id)
-           )`
+           )
+           AND EXISTS(SELECT 1 FROM users WHERE id=? AND balance_units BETWEEN 0 AND ?)
+           AND EXISTS(SELECT 1 FROM ledger WHERE user_id=? AND event_id=?
+             AND json_extract(data_json,'$.type')='withdrawal_hold'
+             AND json_type(data_json,'$.amountUnits')='integer'
+             AND json_extract(data_json,'$.amountUnits')=?)
+           AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)`
         ).bind(
           entry.id,eventId,user.id,
           JSON.stringify(entry),
-          withdrawal.id,user.id
+          withdrawal.id,user.id,persisted.data_json,
+          user.id,Number.MAX_SAFE_INTEGER-amountUnits,
+          user.id,'withdrawal-hold:'+withdrawal.id,-amountUnits,eventId
         ),
 
         DB.prepare(
@@ -2186,16 +2190,15 @@ return json({ message: 'واریز تأیید شد و موجودی داخلی ک
     statements.push(
       DB.prepare(
         `UPDATE withdrawals SET data_json=?
-         WHERE id=?
-         AND json_extract(data_json,'$.status')='pending'
-             AND NOT EXISTS(SELECT 1 FROM blockchain_payout_jobs
-               WHERE withdrawal_id=withdrawals.id)`
-      ).bind(JSON.stringify(withdrawal),withdrawal.id)
+         WHERE id=? AND data_json=?
+         AND EXISTS(SELECT 1 FROM ledger WHERE id=? AND event_id=? AND user_id=?)`
+      ).bind(JSON.stringify(withdrawal),withdrawal.id,persisted.data_json,
+        refundId,'withdrawal-refund:'+withdrawal.id,user.id)
     );
 
     const results = await DB.batch(statements);
 
-    if (Number(results[results.length-1]?.meta?.changes || 0) !== 1) {
+    if (results.length!==3 || results.some(r=>Number(r.meta?.changes)!==1)) {
       return json({
         message:'درخواست قبلاً بررسی شده است.'
       },409);
@@ -2308,7 +2311,7 @@ export default {
       }
 
       if(await catchupDriverActive(env)){ message.ack(); continue; }
-      const result=await syncTronDeposits(env,dry ? 10 : 18);
+      const result=await syncTronDeposits(env,dry ? 10 : FINANCIAL_BATCH);
 
       // VELTRIX_BOUNDED_BUSY_RECOVERY
       if(result.skipped && result.reason==='SCANNER_BUSY'){
@@ -2360,7 +2363,7 @@ export default {
     if(!dry&&!financial)return;
 
     if(await catchupDriverActive(env))return;
-    const result=await syncTronDeposits(env,dry ? 20 : 18);
+    const result=await syncTronDeposits(env,dry ? 20 : FINANCIAL_BATCH);
 
     console.log(
       'VELTRIX scanner result',

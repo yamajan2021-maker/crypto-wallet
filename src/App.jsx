@@ -1,3 +1,4 @@
+import {clearSettledRequest} from './withdrawal-retry.js';
 import {emptyPaper,readPaper,paperOrder} from './paper-trade.js';
 import {finalText} from './final-i18n.js';
 const VX_DEPOSIT_I18N = {
@@ -175,7 +176,7 @@ async function request(path,token='',options={}){
   let d={};
   try{d=raw?JSON.parse(raw):{};}catch{throw new Error('پاسخ سرور JSON معتبر نیست (HTTP '+r.status+'): '+raw.slice(0,200));}
   if(!raw)throw new Error('سرور پاسخ خالی فرستاد (HTTP '+r.status+').');
-  if(!r.ok){const e=new Error(d.message||'خطا در ارتباط با سرور');e.status=r.status;e.path=path;throw e;}
+  if(!r.ok){const e=new Error(d.message||'خطا در ارتباط با سرور');e.status=r.status;e.code=d.code;e.path=path;throw e;}
   return d;
 }
 
@@ -269,7 +270,7 @@ function VxNotificationSwitch({token,kind,label,language}){
   </div>;
 }
 
-function WalletApp({language,setLanguage}){
+function WalletApp({language,setLanguage,resetSession,initialMessage}){
   const pageDirection=VELTRIX_RTL.includes(language)?"rtl":"ltr";
   const AUTH_TEXT={en:["Register","Login","Create Account","Welcome","Full Name","Referral Code (Optional)","Email","Password","Please wait","Send Email Verification Code","Log In","Forgot your password?","Six-digit code sent to your email","Verifying...","Verify Email and Create Account","Change Registration Details"],fa:["ثبت‌نام","ورود","ایجاد حساب","خوش آمدید","نام کامل","کد دعوت (اختیاری)","ایمیل","رمز عبور","لطفاً صبر کنید","ارسال کد تأیید ایمیل","ورود به حساب","گذرواژه را فراموش کرده‌اید؟","کد شش‌رقمی ارسال‌شده به ایمیل","در حال تأیید...","تأیید ایمیل و ساخت حساب","تغییر اطلاعات ثبت‌نام"],ps:["ثبت‌نام","ننوتل","حساب جوړول","ښه راغلاست","بشپړ نوم","د بلنې کوډ (اختیاري)","برېښنالیک","پټنوم","مهرباني وکړئ انتظار وکړئ","د برېښنالیک تایید کوډ ولېږئ","ننوتل","پټنوم مو هېر شوی؟","شپږ عددي کوډ ستاسو برېښنالیک ته لېږل شوی","تایید روان دی...","برېښنالیک تایید او حساب جوړ کړئ","د ثبت معلومات بدل کړئ"],ar:["إنشاء حساب","تسجيل الدخول","إنشاء حساب جديد","مرحباً بك","الاسم الكامل","رمز الدعوة (اختياري)","البريد الإلكتروني","كلمة المرور","يرجى الانتظار","إرسال رمز التحقق","دخول","هل نسيت كلمة المرور؟","تم إرسال رمز من ستة أرقام إلى بريدك","جارٍ التحقق...","تأكيد البريد وإنشاء الحساب","تغيير بيانات التسجيل"],ur:["رجسٹر کریں","لاگ ان","اکاؤنٹ بنائیں","خوش آمدید","پورا نام","دعوتی کوڈ (اختیاری)","ای میل","پاس ورڈ","انتظار کریں","تصدیقی کوڈ بھیجیں","اکاؤنٹ میں داخل ہوں","پاس ورڈ بھول گئے؟","چھ ہندسوں کا کوڈ ای میل پر بھیجا گیا","تصدیق ہو رہی ہے...","ای میل کی تصدیق اور اکاؤنٹ بنائیں","رجسٹریشن کی معلومات تبدیل کریں"],tr:["Kayıt Ol","Giriş","Hesap Oluştur","Hoş Geldiniz","Ad Soyad","Davet Kodu (İsteğe Bağlı)","E-posta","Şifre","Lütfen bekleyin","E-posta Doğrulama Kodu Gönder","Hesaba Giriş","Şifrenizi mi unuttunuz?","E-postanıza gönderilen altı haneli kod","Doğrulanıyor...","E-postayı Doğrula ve Hesap Oluştur","Kayıt Bilgilerini Değiştir"],ru:["Регистрация","Вход","Создать аккаунт","Добро пожаловать","Полное имя","Код приглашения (необязательно)","Электронная почта","Пароль","Подождите","Отправить код подтверждения","Войти в аккаунт","Забыли пароль?","Шестизначный код отправлен на вашу почту","Проверка...","Подтвердить почту и создать аккаунт","Изменить данные регистрации"],zh:["注册","登录","创建账户","欢迎","姓名","邀请码（可选）","电子邮箱","密码","请稍候","发送邮箱验证码","登录账户","忘记密码？","已向您的邮箱发送六位验证码","正在验证...","验证邮箱并创建账户","修改注册信息"]};
   const at=i=>AUTH_TEXT[language]?.[i]||AUTH_TEXT.en[i];
@@ -293,7 +294,7 @@ function WalletApp({language,setLanguage}){
   useEffect(()=>{
     if(mode!=='register'||geoData)return;
     let active=true;
-    import('country-state-city')
+    import('./registration-geo.js')
       .then(data=>{
         if(active){
           setGeoData(data);
@@ -340,7 +341,7 @@ function WalletApp({language,setLanguage}){
   const [token,setToken]=useState(()=>localStorage.getItem('cw_user_token')||'');
   const [user,setUser]=useState(null);
   const [page,setPage]=useState('خانه');
-  const [message,setMessage]=useState('');
+  const [message,setMessage]=useState(initialMessage);
   const [busy,setBusy]=useState(false);
   const [gatePassword,setGatePassword]=useState('');
   const [gateToken,setGateToken]=useState('');
@@ -350,8 +351,6 @@ function WalletApp({language,setLanguage}){
   const [adminStep,setAdminStep]=useState(0);
   const [adminUsers,setAdminUsers]=useState([]);
   const [adminResetPasswords,setAdminResetPasswords]=useState({});
-  const [adminCreditAmounts,setAdminCreditAmounts]=useState({});
-  const [adminCreditConfirm,setAdminCreditConfirm]=useState(null);
   const [adminMissions,setAdminMissions]=useState([]);
   const [adminWithdrawals,setAdminWithdrawals]=useState([]);
   const [adminDeposits,setAdminDeposits]=useState([]);
@@ -381,14 +380,10 @@ function WalletApp({language,setLanguage}){
   const [missionError,setMissionError]=useState(false);
   const [missionBusy,setMissionBusy]=useState(null);
   const missionLock=useRef(false);
-  const [missionClock,setMissionClock]=useState(Date.now());
+  const [missionClock,setMissionClock]=useState(()=>Date.now());
   const [editMission,setEditMission]=useState(null);
   const [withdrawals,setWithdrawals]=useState([]);
   const [deposits,setDeposits]=useState([]);
-  const [depositAmount,setDepositAmount]=useState('');
-  const [depositMethod,setDepositMethod]=useState('انتقال دستی');
-  const [depositNetwork,setDepositNetwork]=useState('TRC20');
-  const [depositReference,setDepositReference]=useState('');
   const [kycName,setKycName]=useState('');
   const [kycFirstName,setKycFirstName]=useState('');
   const [kycSurname,setKycSurname]=useState('');
@@ -494,7 +489,8 @@ function WalletApp({language,setLanguage}){
     const w=value(0),h=value(1),r=value(2),m=value(3),wd=value(4);
 
     setWallet(w);
-    request('/deposits',t).then(dp=>setDeposits(dp.deposits||[])).catch(e=>console.error('خطای دریافت واریزی‌ها:',e));
+    if (Array.isArray(w.deposits) && !w.wallets) setDeposits(w.deposits);
+    else request('/deposits',t).then(d=>setDeposits(d.deposits||[])).catch(()=>setDeposits([]));
     setHistory(h.transactions||[]);
     setReferral({
       ...r,
@@ -509,16 +505,18 @@ function WalletApp({language,setLanguage}){
   useEffect(()=>{
     if(!token){localStorage.removeItem('cw_user_token');return;}
     localStorage.setItem('cw_user_token',token);
+    let current=true;
     loadUser(token).catch(e=>{
+      if(!current)return;
       if(e.status===401||e.status===403){
         localStorage.removeItem('cw_user_token');
-        setToken('');
-        setUser(null);
-        setWallet(null);
+        resetSession(e.message);
+        return;
       }
       setMessage((e.message||'خطا در دریافت اطلاعات حساب')+' | مسیر: '+(e.path||'نامشخص')+' | کد: '+(e.status||'نامشخص'));
     });
-  },[token]);
+    return ()=>{current=false;};
+  },[token,resetSession]);
 
 
   const [passkeyPassword,setPasskeyPassword]=useState('');
@@ -646,7 +644,7 @@ function WalletApp({language,setLanguage}){
     }
 
     checkNotices();
-    const timer=setInterval(checkNotices,30000);
+    const timer=setInterval(()=>{if(!document.hidden)checkNotices();},30000);
 
     return ()=>{
       active=false;
@@ -725,40 +723,6 @@ function WalletApp({language,setLanguage}){
       setMessage(d.message||'رمز تغییر کرد. اکنون وارد شوید.');
     }catch(e){setMessage(e.message);}
     finally{setBusy(false);}
-  }
-
-  const [receiveAddress,setReceiveAddress]=useState('');
-  const [receiveBusy,setReceiveBusy]=useState(false);
-  const [receiveStatus,setReceiveStatus]=useState('');
-  const depositText=VX_DEPOSIT_I18N[language]||VX_DEPOSIT_I18N.en;
-
-  async function loadReceiveAddress(){
-    if(!token)return;
-    setReceiveBusy(true);setReceiveStatus('');
-    setReceiveAddress('');
-    try{
-      const d=await request('/wallet/receive-address',token);
-      if(d.available && d.address){
-        setReceiveAddress(d.address);
-        setReceiveStatus('ready');
-      }else{
-        setReceiveStatus('unavailable');
-      }
-    }catch(e){
-      setReceiveStatus('unavailable');
-    }finally{
-      setReceiveBusy(false);
-    }
-  }
-
-  async function copyReceiveAddress(){
-    if(!receiveAddress)return;
-    try{
-      await navigator.clipboard.writeText(receiveAddress);
-      setReceiveStatus('copied');
-    }catch(e){
-      setReceiveStatus('copyFailed');
-    }
   }
 
   async function refreshUser(){
@@ -885,6 +849,7 @@ function WalletApp({language,setLanguage}){
     buttons.forEach(b=>b.disabled=true);
 
     const key='vx_pending_withdrawal_'+user.id;
+    let submittedId;
 
     try{
       const payload={
@@ -972,6 +937,7 @@ function WalletApp({language,setLanguage}){
         );
       }
 
+      submittedId=pending.requestId;
       const result=await request(
         '/withdrawals',
         token,
@@ -984,7 +950,7 @@ function WalletApp({language,setLanguage}){
         }
       );
 
-      localStorage.removeItem(key);
+      clearSettledRequest(localStorage,key,submittedId);
 
       setAmount('');
       setAddress('');
@@ -1000,7 +966,9 @@ function WalletApp({language,setLanguage}){
       }
 
     }catch(error){
-      if(error.status===400 || error.status===403){
+      if(clearSettledRequest(localStorage,key,submittedId,error)){
+        setMessage(error.message);
+      }else if(error.status===400 || error.status===403){
         setMessage(error.message+' — وضعیت درخواست قبلی را بررسی کنید.');
       }else{
         setMessage(error.message+' — برای بررسی مجدد، همان اطلاعات برداشت را ارسال کنید.');
@@ -1011,22 +979,6 @@ function WalletApp({language,setLanguage}){
     }
   }
 
-
-  async function submitDeposit(e){
-    e.preventDefault();
-    try{
-      await request('/deposits',token,{method:'POST',body:JSON.stringify({
-        amount:depositAmount,
-        method:depositMethod,
-        network:depositNetwork,
-        reference:depositReference
-      })});
-      setDepositAmount('');
-      setDepositReference('');
-      await refreshUser();
-      setMessage('درخواست واریز ثبت شد و منتظر بررسی مدیر است.');
-    }catch(e){setMessage(e.message);}
-  }
 
   const missionRemaining=m=>m.startId?Math.max(0,Math.ceil(((m.readyAt||0)-missionClock)/1000)):null;
   async function reloadMissions(){
@@ -1163,8 +1115,8 @@ function WalletApp({language,setLanguage}){
       setChangeCurrentPassword('');
       setChangeNewPassword('');
       setChangeConfirmPassword('');
-      logout();
-      setMessage(r.message||'رمز تغییر کرد. دوباره وارد شوید.');
+      localStorage.removeItem('cw_user_token');
+      resetSession(r.message||'رمز تغییر کرد. دوباره وارد شوید.');
     }catch(err){
       setMessage(err.message||'تغییر رمز انجام نشد.');
     }finally{
@@ -1173,7 +1125,8 @@ function WalletApp({language,setLanguage}){
   }
 
 function logout(){
-    setToken('');setUser(null);setWallet(null);setPage('خانه');setMessage('');
+    localStorage.removeItem('cw_user_token');
+    resetSession('');
   }
 
   if(adminToken&&!adminUsers.length&&!stats){
@@ -1213,11 +1166,8 @@ function logout(){
       <button className="logout" onClick={async()=>{
         try {
           await request('/admin/logout',adminToken,{method:'POST'});
-          setAdminToken('');
-          setGateToken('');
-          setAdminUsers([]);
-          setStats(null);
-          setMessage('خروج مدیر موفق بود.');
+          sessionStorage.removeItem('cw_admin_token');
+          resetSession('خروج مدیر موفق بود.');
         } catch(e) {
           setMessage('خروج انجام نشد: '+e.message);
         }
@@ -1701,7 +1651,6 @@ setMessage('');
 
       <h2>{t("myAssets")}</h2>
       {['USDT'].map(coin=>{
-        const asset = wallet?.wallets?.[coin] || {available:0,locked:0};
         return <div className="coin" key={coin}>
           <div className="asset-identity"><span className={'asset-symbol asset-'+coin}>{{USDT:'₮',BTC:'₿',ETH:'Ξ',SOL:'≋'}[coin]}</span><strong>{coin}</strong></div>
           <div className="coin-right"><small>{t("available")}</small><strong>{wallet?.balance==null?"—":shownBalance(wallet.balance)}</strong></div>
@@ -1722,34 +1671,7 @@ setMessage('');
         </button>
       </div>
       <h1 className="vx-transfer-title">{({fa:"واریز",en:"Deposit",ps:"زیرمه",ar:"إيداع",ur:"جمع",tr:"Yatır",ru:"Пополнить",zh:"充值"})[language]||"Deposit"}</h1>
-      <h2>{depositText.title}</h2>
-      <p className="notice">{depositText.network}</p>
-      <button className="submit" type="button" onClick={loadReceiveAddress} disabled={receiveBusy}>
-        {receiveBusy ? depositText.loading : depositText.getAddress}
-      </button>
-      {receiveStatus && <p className="notice" role="status">{depositText[receiveStatus]}</p>}
-      {receiveAddress && <div className="notice">
-        <div className="vx-qr-card">
-          <QRCodeSVG
-            value={receiveAddress}
-            size={240}
-            level="H"
-            marginSize={4}
-            bgColor="#ffffff"
-            fgColor="#071c30"
-            imageSettings={{
-              src:"/usdt-qr-logo.svg",
-              height:40,
-              width:40,
-              excavate:true
-            }}
-          />
-        </div>
-        <p>{depositText.address}</p>
-        <p dir="ltr" style={{wordBreak:'break-all'}}>{receiveAddress}</p>
-        <button type="button" onClick={copyReceiveAddress}>{depositText.copy}</button>
-      </div>}
-      <p className="notice">{depositText.paused}</p>
+      <DepositAddress key={user?.id} token={token} language={language} />
       <h2>{t("myDeposits")}</h2>
       {deposits.length===0?<p>{t("noDeposits")}</p>:deposits.map(d=><div className="coin" key={d.id}>
         <div>
@@ -2309,10 +2231,85 @@ setMessage('');
 }
 
 
+function DepositAddress({token,language}){
+  const [received,setReceived]=useState(null);
+  const active=token && received?.session===token ? received : null;
+  const receiveAddress=active?.address||'';
+  const receiveStatus=active?.status||'';
+  const receiveBusy=!!active?.busy;
+  const depositText=VX_DEPOSIT_I18N[language]||VX_DEPOSIT_I18N.en;
+  const current=useRef(null);
+
+  useEffect(()=>()=>{ current.current?.abort(); },[token]);
+
+  async function loadReceiveAddress(){
+    if(!token||receiveBusy)return;
+    current.current?.abort();
+    const controller=new AbortController();
+    current.current=controller;
+    setReceived({session:token,busy:true});
+    try{
+      const d=await request('/wallet/receive-address',token,{cache:'no-store',signal:controller.signal});
+      if(controller.signal.aborted)return;
+      if(d.available===true && d.asset==='USDT' && d.network==='TRC20' &&
+          typeof d.address==='string' && /^T[1-9A-HJ-NP-Za-km-z]{33}$/.test(d.address)){
+        setReceived({session:token,address:d.address,status:'ready'});
+        return;
+      }
+    }catch{/* Never reuse the last address after a failed refresh. */}
+    if(!controller.signal.aborted)setReceived({session:token,status:'unavailable'});
+  }
+
+  async function copyReceiveAddress(){
+    if(!receiveAddress)return;
+    let status='copied';
+    try{await navigator.clipboard.writeText(receiveAddress);}
+    catch{status='copyFailed';}
+    setReceived(prev=>prev===active?{...prev,status}:prev);
+  }
+
+  return <>
+      <h2>{depositText.title}</h2>
+      <p className="notice">{depositText.network}</p>
+      <button className="submit" type="button" onClick={loadReceiveAddress} disabled={receiveBusy}>
+        {receiveBusy ? depositText.loading : depositText.getAddress}
+      </button>
+      {receiveStatus && <p className="notice" role="status">{depositText[receiveStatus]}</p>}
+      {receiveAddress && <div className="notice">
+        <div className="vx-qr-card">
+          <QRCodeSVG
+            value={receiveAddress}
+            size={240}
+            level="H"
+            marginSize={4}
+            bgColor="#ffffff"
+            fgColor="#071c30"
+            imageSettings={{
+              src:"/usdt-qr-logo.svg",
+              height:40,
+              width:40,
+              excavate:true
+            }}
+          />
+        </div>
+        <p>{depositText.address}</p>
+        <p dir="ltr" style={{wordBreak:'break-all'}}>{receiveAddress}</p>
+        <button type="button" onClick={copyReceiveAddress}>{depositText.copy}</button>
+      </div>}
+      <p className="notice">{depositText.paused}</p>
+  </>;
+}
+
 export default function App(){
+  // Unmount the entire session so pending file reads and requests cannot
+  // re-populate another user's KYC, transaction or profile state.
+  const [session,setSession]=useState({id:0,message:''});
+  const resetSession=React.useCallback(message=>{
+    setSession(prev=>({id:prev.id+1,message}));
+  },[]);
   const [language,setLanguage]=useState(()=>localStorage.getItem("veltrix_language")||"en");
   return <>
-    <WalletApp language={language} setLanguage={setLanguage}/>
+    <WalletApp key={session.id} initialMessage={session.message} resetSession={resetSession} language={language} setLanguage={setLanguage}/>
     <InstallApp language={language}/>
   </>;
 }
