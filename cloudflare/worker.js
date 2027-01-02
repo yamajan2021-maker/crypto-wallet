@@ -2,7 +2,8 @@ import {beginMission,finishMission,readMissionRun,safeMissionLink,missionDuratio
 import {runStabilityCheck} from './veltrix-stability.js';
 import {syncTronDeposits} from './tron-sync.js';
 import {handleTronCatchup} from './tron-catchup.js';
-import {toUnits} from './money.js';
+import {toUnits,MAX_USDT_UNITS} from './money.js';
+import {readRewardBudget,rewardAvailable,rewardBudgetMessage} from './reward-budget.js';
 import {reserveApprovedWithdrawal} from './payout-outbox.js';
 // VELTRIX_REGISTRATION_UNITS
 import { deriveTronAddress } from '../server/hd-wallet/index.js';
@@ -204,7 +205,7 @@ async function getItems(DB, table) {
 
 async function getSettings(DB) {
   const rows = await DB.prepare('SELECT setting_key, setting_value FROM app_settings').all();
-  const settings = { referralReward: 2, missionDefaultReward: 2, currency: 'USDT' };
+  const settings = { referralReward: 50, missionDefaultReward: 2, currency: 'USDT' };
   for (const r of rows.results || []) {
     settings[r.setting_key] = parseJSON(r.setting_value, r.setting_value);
   }
@@ -332,6 +333,7 @@ async function getKyc(DB) {
 }
 
 async function addLedger(DB, user, type, amount, note, eventId) {
+  if (type==='mission_reward'||type==='referral_reward') throw new Error('REWARD_BUDGET_REQUIRED');
   // VELTRIX_INTEGER_REWARD
   const amountUnits=Number(toUnits(amount));
   const n=amountUnits/1000000;
@@ -1345,12 +1347,18 @@ if (method === 'GET' && path === '/api/history') {
       'SELECT COUNT(*) AS total FROM users WHERE referred_by=?'
     ).bind(auth.user.id).first();
     const settings = await getSettings(DB);
+    const budget=await readRewardBudget(DB,env);
+    const reward=Number(settings.referralReward ?? 50);
+    const available=rewardAvailable(budget,reward);
+    const verified=await DB.prepare("SELECT COUNT(*) AS total FROM users WHERE referred_by=? AND kyc_status='verified'").bind(auth.user.id).first();
     return json({
-      referralCode: auth.user.referralCode,
-      invited: Number(invited?.total || 0),
-      reward: Number(settings.referralReward || 2),
-      currency: 'USDT',
-      note: 'پاداش پس از تأیید احراز هویت کاربر دعوت‌شده پرداخت می‌شود.'
+      referralCode:auth.user.referralCode,
+      invited:Number(invited?.total||0),
+      verifiedInvited:Number(verified?.total||0),
+      reward:available?reward:null,
+      rewardAvailable:available,
+      currency:'USDT',
+      note:available?'پاداش یک‌مرحله‌ای پس از تأیید هویت، مشروط به بودجه موجود.':rewardBudgetMessage
     });
   }
 
@@ -1358,9 +1366,10 @@ if (method === 'GET' && path === '/api/history') {
     const auth = await requireUser(req, env);
     if (auth.error) return auth.error;
 
-    const [missions, ledgerResult] = await Promise.all([
+    const [missions, ledgerResult, budget] = await Promise.all([
       getMissions(DB),
-      DB.prepare("SELECT event_id FROM ledger WHERE user_id=? AND event_id LIKE 'mission:%'").bind(auth.user.id).all()
+      DB.prepare("SELECT event_id FROM ledger WHERE user_id=? AND event_id LIKE 'mission:%'").bind(auth.user.id).all(),
+      readRewardBudget(DB,env)
     ]);
     const completedEvents=new Set(
       ledgerResult.results.map(x=>x.event_id)
@@ -1371,7 +1380,8 @@ if (method === 'GET' && path === '/api/history') {
         title: m.title,
         description: m.description,
         videoUrl: safeMissionLink(m.videoUrl),
-        reward: m.reward,
+        reward: rewardAvailable(budget,m.reward)?m.reward:null,
+        rewardAvailable:rewardAvailable(budget,m.reward),
         durationSeconds: m.durationSeconds,
         completed: completedEvents.has(`mission:${m.id}:${auth.user.id}`),
         ...readMissionRun(auth.user.missionStarts,m)
@@ -1394,6 +1404,7 @@ if (method === 'GET' && path === '/api/history') {
     const eventId = `mission:${mission.id}:${auth.user.id}`;
     const existing=await DB.prepare('SELECT id FROM ledger WHERE event_id=?').bind(eventId).first();
     if(existing)return json({message:'این مأموریت قبلاً تکمیل شده است.'},409);
+    if(!rewardAvailable(await readRewardBudget(DB,env),mission.reward))return json({message:rewardBudgetMessage,code:'REWARDS_UNAVAILABLE'},503);
     if(action==='start'){
       const run=await beginMission(DB,auth.user.id,mission,id('start_'));
       if(!run)return json({message:'این مأموریت قبلاً تکمیل شده است.'},409);
@@ -1404,7 +1415,10 @@ if (method === 'GET' && path === '/api/history') {
     if(!run||body?.startId!==run.startId)return json({message:'ابتدا مأموریت را شروع کنید.'},400);
     if(run.remainingSeconds>0)return json({message:'زمان تماشای ویدیو هنوز تکمیل نشده است.'},400);
     const result=await finishMission(DB,auth.user.id,mission,row.data_json,run,body.startId,id('tx_'));
-    if(!result.paid)return json({message:'این مأموریت قبلاً تکمیل شده است.'},409);
+    if(!result.paid){
+      if(!rewardAvailable(await readRewardBudget(DB,env),mission.reward))return json({message:rewardBudgetMessage,code:'REWARDS_UNAVAILABLE'},503);
+      return json({message:'این مأموریت قبلاً تکمیل شده است.'},409);
+    }
     return json({message:'پاداش به موجودی داخلی اضافه شد.',reward:result.reward,balance:result.balance});
   }
 
@@ -1752,7 +1766,7 @@ return json({
           .bind(user.kycStatus,user.id,sub.id,user.id,sub.reviewId)
       ];
 
-      if (action === 'approve' && user.referredBy) {
+      if (action === 'approve' && user.referredBy && user.referredBy!==user.id && env.VELTRIX_FUNDED_REWARDS_ENABLED==='true') {
         const referrer = await findUser(DB, user.referredBy);
         if (referrer) {
           const settings = await getSettings(DB);
@@ -1761,9 +1775,9 @@ return json({
             'SELECT id FROM ledger WHERE event_id=?'
           ).bind(eventId).first();
 
-          if (!exists) {
+          if (!exists && rewardAvailable(await readRewardBudget(DB,env),settings.referralReward ?? 50)) {
             // VELTRIX_INTEGER_REFERRAL
-            const rewardUnits=Number(toUnits(settings.referralReward ?? 2));
+            const rewardUnits=Number(toUnits(settings.referralReward ?? 50));
             if(!Number.isSafeInteger(rewardUnits) || rewardUnits<=0){
               throw new Error('INVALID_REFERRAL_REWARD');
             }
@@ -1776,8 +1790,8 @@ return json({
               createdAt: now()
             };
             statements.push(
-              DB.prepare("INSERT INTO ledger (id,event_id,user_id,data_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM kyc_submissions WHERE id=? AND user_id=? AND json_extract(data_json,'$.reviewId')=?) AND EXISTS(SELECT 1 FROM users WHERE id=?) AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?)")
-                .bind(entry.id,eventId,referrer.id,JSON.stringify(entry),sub.id,user.id,sub.reviewId,referrer.id,eventId),
+              DB.prepare("INSERT INTO ledger (id,event_id,user_id,data_json) SELECT ?,?,?,? WHERE EXISTS(SELECT 1 FROM kyc_submissions WHERE id=? AND user_id=? AND json_extract(data_json,'$.reviewId')=?) AND EXISTS(SELECT 1 FROM users WHERE id=? AND balance_units BETWEEN 0 AND ? AND COALESCE(json_extract(extra_json,'$.status'),'active') NOT IN ('blocked','suspended')) AND NOT EXISTS(SELECT 1 FROM ledger WHERE event_id=?) AND EXISTS(SELECT 1 FROM company_reward_budget WHERE id=1 AND enabled=1 AND length(trim(funding_reference))>0 AND available_units>=?)")
+                .bind(entry.id,eventId,referrer.id,JSON.stringify(entry),sub.id,user.id,sub.reviewId,referrer.id,Number(MAX_USDT_UNITS)-rewardUnits,eventId,rewardUnits),
               DB.prepare("UPDATE users SET balance_units=balance_units+?, balance=(balance_units+?)/1000000.0 WHERE id=? AND EXISTS(SELECT 1 FROM ledger WHERE id=? AND event_id=? AND user_id=?)")
                 .bind(rewardUnits,rewardUnits,referrer.id,entry.id,eventId,referrer.id)
             );

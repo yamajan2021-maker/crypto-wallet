@@ -1035,7 +1035,7 @@ function WalletApp({language,setLanguage}){
     setMissionError(false);
   }
   async function startMission(m){
-    if(missionLock.current)return;
+    if(missionLock.current||m.rewardAvailable!==true)return;
     missionLock.current=true;setMissionBusy(m.id);
     try{
       const d=await request('/missions/'+encodeURIComponent(m.id)+'/start',token,{method:'POST',body:'{}'});
@@ -1045,7 +1045,7 @@ function WalletApp({language,setLanguage}){
     finally{missionLock.current=false;setMissionBusy(null);}
   }
   async function completeMission(m){
-    if(missionLock.current)return;
+    if(missionLock.current||m.rewardAvailable!==true)return;
     missionLock.current=true;setMissionBusy(m.id);
     try{
       await request('/missions/'+encodeURIComponent(m.id)+'/complete',token,{method:'POST',body:JSON.stringify({startId:m.startId})});
@@ -1773,13 +1773,14 @@ setMessage('');
         </button>
       </div>
       <h2>{t("withdrawRequest")}</h2>
+      <p className="notice">{f('withdrawalNotice')}</p>
       {user?.kycStatus!=='verified'&&<p className="notice">{t("kycRequired")}</p>}
       <form onSubmit={submitWithdrawal}>
         <label>{t("amountUSDT")}</label>
-        <input type="number" min="0.00000001" step="0.00000001" value={amount} onChange={e=>setAmount(e.target.value)} required/>
+        <input type="number" min="0.000001" step="0.000001" value={amount} onChange={e=>setAmount(e.target.value)} required/>
         <label>{t("networkLabel")}</label>
         <select value={network} onChange={e=>setNetwork(e.target.value)}>
-          <option>TRC20</option><option>ERC20</option><option>BEP20</option>
+          <option>TRC20</option>
         </select>
         <label>{t("destinationAddress")}</label>
         <input value={address} onChange={e=>setAddress(e.target.value)} required/>
@@ -1977,7 +1978,7 @@ setMessage('');
     {page==='دعوت دوستان'&&<section className="panel">
       <h2>{t("inviteFriends")}</h2>
       <h1>{referral?.loadError||referral?.reward==null?"—":referral.reward} USDT</h1>
-      <p>{t("inviteReward")}</p>
+      <p>{referral?.rewardAvailable===true?f('rewardConditional'):f('rewardsPaused')}</p>
       {referral?.loadError&&<div className="notice">
         {vxText("اطلاعات دعوت کامل دریافت نشد.",language)}
         <button type="button" onClick={refreshUser}>
@@ -1986,6 +1987,7 @@ setMessage('');
       </div>}
       <div className="notice">{t("yourInviteCode")}: {referral?.referralCode||(vxText("کد دعوت در دسترس نیست",language))}</div>
       <p>{t("invitedCount")}: {referral?.loadError||referral?.invited==null?"—":referral.invited}</p>
+      <p>{f('verifiedReferrals')}: {referral?.loadError||referral?.verifiedInvited==null?"—":referral.verifiedInvited}</p>
       <button className="submit" disabled={!referral?.referralCode} onClick={async()=>{
         try{
           await navigator.clipboard.writeText(referral.referralCode);
@@ -2016,12 +2018,12 @@ setMessage('');
         <div>
           <strong>{m.title}</strong>
           <small>{m.description}</small>
-          <small>{t("rewardLabel")}: {m.reward} USDT</small>
+          <small>{m.rewardAvailable===true?t("rewardLabel")+": "+m.reward+" USDT":!m.completed?f('rewardsPaused'):""}</small>
           {m.videoUrl&&<p><a href={m.videoUrl} target="_blank" rel="noreferrer">{t("watchVideo")}</a></p>}
         </div>
         {m.completed?<span className="gain">{t("completed")}</span>:m.startId?
-          <button disabled={missionBusy!==null||missionRemaining(m)>0} onClick={()=>completeMission(m)}>{missionRemaining(m)>0?missionRemaining(m)+" "+f("seconds"):t("claimReward")}</button>:
-          <button disabled={missionBusy!==null} onClick={()=>startMission(m)}>{t("startMission")}</button>}
+          <button disabled={m.rewardAvailable!==true||missionBusy!==null||missionRemaining(m)>0} onClick={()=>completeMission(m)}>{missionRemaining(m)>0?missionRemaining(m)+" "+f("seconds"):t("claimReward")}</button>:
+          <button disabled={m.rewardAvailable!==true||missionBusy!==null} onClick={()=>startMission(m)}>{t("startMission")}</button>}
       </div>)}
     </section>}
 

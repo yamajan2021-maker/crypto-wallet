@@ -37,6 +37,7 @@ CREATE TABLE users (
  extra_json TEXT DEFAULT '{}'
 );
 CREATE TABLE missions (id TEXT PRIMARY KEY,data_json TEXT);
+CREATE TABLE kyc_submissions (id TEXT PRIMARY KEY,user_id TEXT,data_json TEXT);
 CREATE TABLE app_settings (
  setting_key TEXT PRIMARY KEY,
  setting_value TEXT
@@ -65,6 +66,7 @@ db.exec(readFileSync(
 
 db.exec(readFileSync('migrations/veltrix-payout-outbox.sql','utf8'));
 db.exec(readFileSync('migrations/veltrix-blockchain-d1.sql','utf8'));
+db.exec(readFileSync('migrations/veltrix-reward-budget.sql','utf8'));
 
 db.exec(`
 INSERT INTO users
@@ -290,6 +292,10 @@ check('History is read only',balance()===held);
 const missionCreate=await post('/api/admin/missions',{title:'Test mission',videoUrl:'https://example.invalid/video',reward:2.000001,durationSeconds:5,active:true},admin);
 check('Admin mission creation',missionCreate.status===201);
 const mid=missionCreate.data.mission.id;
+const pausedMission=await post('/api/missions/'+mid+'/start',{});
+check('Unfunded mission cannot start',pausedMission.status===503&&balance()===held);
+db.exec("UPDATE company_reward_budget SET available_units=3000000,enabled=1,funding_reference='mock-test-only' WHERE id=1");
+env.VELTRIX_FUNDED_REWARDS_ENABLED='true';
 const run=await post('/api/missions/'+mid+'/start',{});
 check('Mission started',run.status===200&&!!run.data.startId);
 const early=await post('/api/missions/'+mid+'/complete',{startId:run.data.startId});
@@ -303,12 +309,40 @@ starts[mid].startedAt=Date.now()-6000;
 db.prepare("UPDATE users SET mission_starts=? WHERE id='test-user'").run(JSON.stringify(starts));
 const missionPaid=await post('/api/missions/'+mid+'/complete',{startId:run.data.startId});
 check('Mission pays exact units once',missionPaid.status===200&&balance()===held+2000001);
+check('Company allocation consumed exactly once',db.prepare('SELECT available_units FROM company_reward_budget').get().available_units===999999);
 const dupMission=await post('/api/missions/'+mid+'/complete',{startId:run.data.startId});
 check('Duplicate mission payout blocked',dupMission.status===409&&balance()===held+2000001);
 const edit=await worker.fetch(new Request('https://test.invalid/api/admin/missions/'+mid,{method:'PATCH',headers:{Authorization:'Bearer '+admin,'Content-Type':'application/json'},body:JSON.stringify({active:false})}),env,{waitUntil(){}});
 check('Admin mission deactivation',edit.status===200);
 const invalidLink=await post('/api/admin/missions',{title:'bad',videoUrl:'javascript:alert(1)',reward:1,durationSeconds:5},admin);
 check('Unsafe mission URL blocked',invalidLink.status===400);
+
+
+// Direct, company-funded referral reward. All balances and funding below are
+// strictly in-memory fixtures. No deposits, real identity documents, or RPC calls.
+const referralBalanceBefore=balance();
+const getReferral=async()=>worker.fetch(new Request('https://test.invalid/api/referral',{headers:{Authorization:'Bearer '+user}}),env,{waitUntil(){}}).then(x=>x.json());
+const addInvited=(id,referrer)=>{
+ db.prepare("INSERT INTO users(id,name,email,password_hash,kyc_status,balance,balance_units,referred_by) VALUES(?,?,?,'fake','pending',0,0,?)").run(id,id,id+'@example.invalid',referrer);
+ db.prepare("INSERT INTO kyc_submissions VALUES(?,?,?)").run('kyc_'+id,id,JSON.stringify({id:'kyc_'+id,userId:id,status:'pending'}));
+};
+db.prepare("INSERT INTO users(id,name,email,password_hash,kyc_status,balance,balance_units) VALUES('grandparent','Grandparent','grandparent@example.invalid','fake','verified',0,0)").run();
+db.prepare("UPDATE users SET referred_by='grandparent' WHERE id='test-user'").run();
+addInvited('invitee_a','test-user');
+addInvited('invitee_b','test-user');
+db.exec("UPDATE company_reward_budget SET available_units=50000000,enabled=1,funding_reference='mock-referral-budget-only' WHERE id=1");
+const fundedReferral=await getReferral();
+check('Direct reward proposal is exactly 50 USDT',fundedReferral.reward===50&&fundedReferral.rewardAvailable===true);
+const referralApproval=await post('/api/admin/kyc/kyc_invitee_a/review',{action:'approve'},admin);
+check('Funded direct referral paid once after KYC without deposit',referralApproval.status===200&&balance()===referralBalanceBefore+50000000);
+check('Exactly 50 USDT debited from company allocation',db.prepare('SELECT available_units FROM company_reward_budget').get().available_units===0);
+check('No deposit gate or second-tier referral reward',db.prepare("SELECT balance_units FROM users WHERE id='invitee_a'").get().balance_units===0&&db.prepare("SELECT balance_units FROM users WHERE id='grandparent'").get().balance_units===0);
+const referralDup=await post('/api/admin/kyc/kyc_invitee_a/review',{action:'approve'},admin);
+check('Duplicate KYC cannot create second referral reward',referralDup.status===404&&db.prepare("SELECT COUNT(*) AS n FROM ledger WHERE event_id='referral:invitee_a'").get().n===1&&balance()===referralBalanceBefore+50000000);
+const emptyBudgetApproval=await post('/api/admin/kyc/kyc_invitee_b/review',{action:'approve'},admin);
+check('Identity verification still works with empty reward budget',emptyBudgetApproval.status===200&&db.prepare("SELECT kyc_status FROM users WHERE id='invitee_b'").get().kyc_status==='verified'&&balance()===referralBalanceBefore+50000000);
+const unavailableReferral=await getReferral();
+check('Empty budget hides reward promise and shows verified referral count',unavailableReferral.reward===null&&unavailableReferral.rewardAvailable===false&&unavailableReferral.verifiedInvited===2);
 
 db.close();
 

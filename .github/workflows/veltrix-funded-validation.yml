@@ -1,0 +1,32 @@
+name: VELTRIX funded reward candidate validation
+on:
+  push:
+    branches:
+      - veltrix-funded-guard-20270102
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/veltrix-funded-guard-20270102'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Offline regression
+        run: node scripts/validate-offline.mjs
+      - name: Isolated integration tests
+        run: node tests/financial-integration.mjs
+      - name: Build static UI
+        run: npm run build
+      - name: Worker bundling validation only
+        run: npx --no-install wrangler deploy --dry-run --outdir=validation-dist
+      - name: Confirm scope
+        run: echo "VALIDATION ONLY — NO LIVE DEPLOYMENT OR FUNDS"
