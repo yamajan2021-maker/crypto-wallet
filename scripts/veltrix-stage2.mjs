@@ -8,7 +8,23 @@ const payout='TAqne5TQexcujdfG1dVtwbG1GH4AjCDhhM';
 const legacy='TPn31DGE5mzM3bGt8JKTJBsciXGnU6ZrSz';
 const contract='TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 const endpoint='https://api.cloudflare.com/client/v4/accounts/ef97b576b97b01abb514ef3ebd51dc54/d1/database/b8b96f76-adfc-43ee-b00c-6e16230c30e6/query';
-export const checks=`SELECT
+export const checks=`WITH entries AS (
+ SELECT user_id,json_extract(data_json,'$.type') AS kind,
+ CASE WHEN json_type(data_json,'$.amountUnits')='integer'
+ AND json_extract(data_json,'$.currency')='USDT'
+ THEN json_extract(data_json,'$.amountUnits') END AS units FROM ledger
+), net AS (
+ SELECT user_id,SUM(units) AS total FROM entries GROUP BY user_id
+)
+SELECT
+ (SELECT COUNT(*) FROM entries WHERE units IS NULL) AS unclassified,
+ (SELECT COUNT(*) FROM users u LEFT JOIN net n ON u.id=n.user_id
+    WHERE u.balance_units IS NOT COALESCE(n.total,0)) AS unmatched_accounts,
+ (SELECT COUNT(*) FROM net n WHERE NOT EXISTS(SELECT 1 FROM users u WHERE u.id=n.user_id)) AS orphan_accounts,
+ (SELECT CAST(COALESCE(SUM(units),0) AS TEXT) FROM entries WHERE kind='blockchain_deposit') AS chain_total,
+ (SELECT CAST(COALESCE(SUM(units),0) AS TEXT) FROM entries WHERE kind='deposit_credit') AS manual_total,
+ (SELECT CAST(COALESCE(SUM(units),0) AS TEXT) FROM entries WHERE kind IN ('mission_reward','referral_reward')) AS reward_total,
+ (SELECT CAST(COALESCE(SUM(units),0) AS TEXT) FROM entries) AS net_total,
  (SELECT CAST(COALESCE(SUM(balance_units),0) AS TEXT) FROM users) AS user_units,
  (SELECT COUNT(*) FROM users WHERE typeof(balance_units)!='integer' OR balance_units NOT BETWEEN 0 AND 9007199254740991) AS invalid_balances,
  (SELECT CAST(COALESCE(SUM(json_extract(data_json,'$.amountUnits')),0) AS TEXT)
@@ -55,7 +71,11 @@ export function treasuryCoverage(row,liquid){
 export function matchingMetadata(k){
  return k?.address===payout && k.network==='TRON' && k.cipher==='aes-256-gcm' && k.kdf==='scrypt';
 }
-export async function audit({read=readFileSync,stat=lstatSync,send=fetch,log=console.log,
+export function money(n){
+ const x=BigInt(n),v=(x<0n?-x:x).toString().padStart(7,'0');
+ return (x<0n?'-':'')+v.slice(0,-6)+'.'+v.slice(-6);
+}
+export async function audit({details=false,read=readFileSync,stat=lstatSync,send=fetch,log=console.log,
  load=()=>createRequire(resolve('package.json'))('tronweb').TronWeb}={}){
  let ok=true;
  function check(label,pass){log(label,pass?'PASS':'CHECK');if(!pass)ok=false}
@@ -88,6 +108,16 @@ export async function audit({read=readFileSync,stat=lstatSync,send=fetch,log=con
    }
    cursor=row.cursor;
    totals=row;
+   if(details){
+     log('AVAILABLE USDT',money(row.user_units));
+     log('HELD USDT',money(row.held_units));
+     log('LEDGER NET USDT',money(row.net_total));
+     log('HISTORICAL CREDITS USDT: CHAIN',money(row.chain_total),'MANUAL',money(row.manual_total),'REWARDS',money(row.reward_total));
+     for(const field of ['unclassified','unmatched_accounts','orphan_accounts']){
+       log(field,row[field]);
+       if(row[field]!==0)ok=false;
+     }
+   }
  }catch{check('D1 audit unavailable',false)}
  try{
    const r=await send('https://api.trongrid.io/walletsolidity/getnowblock',{redirect:'error',signal:AbortSignal.timeout(15000)});
@@ -106,6 +136,11 @@ export async function audit({read=readFileSync,stat=lstatSync,send=fetch,log=con
    if(!/^\d+$/.test(value)||!Number.isSafeInteger(trx)||trx<0)throw Error();
    const coverage=treasuryCoverage(totals,value);
    log('D1 PAYOUT WALLET COVERAGE',coverage);
+   if(details&&coverage!=='REVIEW'){
+     const gap=BigInt(totals.user_units)+BigInt(totals.held_units)-BigInt(value);
+     log('PAYOUT USDT',money(value),'PAYOUT TRX',money(trx));
+     log('PAYOUT WALLET GAP USDT',money(gap>0n?gap:0n));
+   }
    if(coverage==='REVIEW'||coverage==='SHORTFALL')ok=false;
    check('Payout USDT above zero',BigInt(value)>0n);
    check('Operator fee reserve (100 TRX cap)',trx>=100000000);
@@ -114,5 +149,5 @@ export async function audit({read=readFileSync,stat=lstatSync,send=fetch,log=con
  return ok;
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
- if(!await audit())process.exitCode=1;
+ if(!await audit({details:process.argv.includes("--details")}))process.exitCode=1;
 }

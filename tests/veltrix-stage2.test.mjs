@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {DatabaseSync} from 'node:sqlite';
 import {readFileSync} from 'node:fs';
-import {audit,checks,treasuryCoverage} from '../scripts/veltrix-stage2.mjs';
+import {audit,checks,treasuryCoverage,money} from '../scripts/veltrix-stage2.mjs';
 import {PAYOUT,CONTRACT} from '../secure-wallet/payout-proof.mjs';
 
 test('read-only financial audit detects inconsistent settlements and open jobs',t=>{
@@ -71,4 +71,26 @@ test('payout coverage includes pending holds once and preserves exact units abov
    assert.equal(treasuryCoverage({...row,[key]:1},'9007199254740994'),'REVIEW');
  }
  assert.equal(treasuryCoverage({...row,held_units:null},'1'),'REVIEW');
+});
+test('exact six-decimal display and separation of historical credits from liquid balances',()=>{
+ assert.equal(money('9007199254740993'),'9007199254.740993');
+ assert.equal(money(-1),'-0.000001');
+ const db=new DatabaseSync(':memory:');
+ db.exec(`CREATE TABLE ledger(user_id TEXT,data_json TEXT);
+ CREATE TABLE users(id TEXT,balance_units INTEGER);
+ INSERT INTO users VALUES('a',9),('b',2);
+ INSERT INTO ledger VALUES ('a','{"type":"deposit_credit","amountUnits":12,"currency":"USDT"}'),
+ ('a','{"type":"withdrawal_hold","amountUnits":-3,"currency":"USDT"}'),
+ ('b','{"type":"mission_reward","amountUnits":2,"currency":"USDT"}');`);
+ const report=()=>db.prepare(checks.slice(0,checks.indexOf(' AS net_total,')+13)).get();
+ const row=report();
+ assert.equal(row.manual_total,'12');
+ assert.equal(row.reward_total,'2');
+ assert.equal(row.net_total,'11');
+ assert.equal(row.unmatched_accounts,0);
+ db.exec("UPDATE users SET balance_units=balance_units+1; INSERT INTO ledger VALUES('unknown','{}')");
+ assert.equal(report().unclassified,1);
+ assert.equal(report().orphan_accounts,1);
+ assert.equal(report().unmatched_accounts,2);
+ db.close();
 });
