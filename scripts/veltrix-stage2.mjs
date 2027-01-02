@@ -8,15 +8,27 @@ const payout='TAqne5TQexcujdfG1dVtwbG1GH4AjCDhhM';
 const legacy='TPn31DGE5mzM3bGt8JKTJBsciXGnU6ZrSz';
 const contract='TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
 const endpoint='https://api.cloudflare.com/client/v4/accounts/ef97b576b97b01abb514ef3ebd51dc54/d1/database/b8b96f76-adfc-43ee-b00c-6e16230c30e6/query';
-export const checks=`WITH entries AS (
- SELECT user_id,json_extract(data_json,'$.type') AS kind,
- CASE WHEN json_type(data_json,'$.amountUnits')='integer'
- AND json_extract(data_json,'$.currency')='USDT'
- THEN json_extract(data_json,'$.amountUnits') END AS units FROM ledger
+export const checks=`WITH source AS (
+ SELECT user_id,event_id,json_extract(data_json,'$.type') AS kind,
+ json_extract(data_json,'$.currency') AS asset,json_extract(data_json,'$.amount') AS amount,
+ json_type(data_json,'$.amountUnits') AS fmt,json_extract(data_json,'$.amountUnits') AS raw
+ FROM ledger
+), entries AS (
+ SELECT user_id,kind,fmt,
+ CASE WHEN asset='USDT' AND fmt='integer' THEN raw
+ WHEN asset='USDT' AND kind='deposit_credit' AND fmt='real'
+ AND raw BETWEEN 1 AND 9007199254740991 AND raw=CAST(raw AS INTEGER)
+ AND typeof(amount) IN ('integer','real') AND amount=raw/1000000.0
+ AND EXISTS(SELECT 1 FROM deposits d WHERE d.id=substr(s.event_id,9)
+   AND s.event_id='deposit:'||d.id AND d.user_id=s.user_id
+   AND json_extract(d.data_json,'$.status')='approved'
+   AND json_extract(d.data_json,'$.amount')=s.amount)
+ THEN CAST(raw AS INTEGER) END AS units FROM source s
 ), net AS (
  SELECT user_id,SUM(units) AS total FROM entries GROUP BY user_id
 )
 SELECT
+ (SELECT COUNT(*) FROM entries WHERE fmt='real' AND units IS NOT NULL) AS verified_legacy_manual,
  (SELECT COUNT(*) FROM entries WHERE units IS NULL) AS unclassified,
  (SELECT COUNT(*) FROM users u LEFT JOIN net n ON u.id=n.user_id
     WHERE u.balance_units IS NOT COALESCE(n.total,0)) AS unmatched_accounts,
@@ -111,6 +123,7 @@ export async function audit({details=false,read=readFileSync,stat=lstatSync,send
    if(details){
      log('AVAILABLE USDT',money(row.user_units));
      log('HELD USDT',money(row.held_units));
+     log('MATCHED LEGACY MANUAL',row.verified_legacy_manual);
      log('LEDGER NET USDT',money(row.net_total));
      log('HISTORICAL CREDITS USDT: CHAIN',money(row.chain_total),'MANUAL',money(row.manual_total),'REWARDS',money(row.reward_total));
      for(const field of ['unclassified','unmatched_accounts','orphan_accounts']){

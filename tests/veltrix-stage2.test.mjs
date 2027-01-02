@@ -9,6 +9,7 @@ test('read-only financial audit detects inconsistent settlements and open jobs',
  const db=new DatabaseSync(':memory:');
  t.after(()=>db.close());
  db.exec(`CREATE TABLE withdrawals(id TEXT PRIMARY KEY,user_id TEXT,data_json TEXT);
+ CREATE TABLE deposits(id TEXT PRIMARY KEY,user_id TEXT,data_json TEXT);
  CREATE TABLE ledger(event_id TEXT,user_id TEXT,data_json TEXT);
  CREATE TABLE users(id TEXT PRIMARY KEY,balance_units INTEGER);
  CREATE TABLE receive_addresses_v2(network TEXT,wallet_fingerprint TEXT,derivation_index INTEGER);
@@ -16,6 +17,20 @@ test('read-only financial audit detects inconsistent settlements and open jobs',
  for(const f of ['blockchain-d1','payout-outbox','payout-settlement'])
    db.exec(readFileSync('migrations/veltrix-'+f+'.sql','utf8'));
  const snapshot=()=>db.prepare(checks).get();
+ db.exec(`INSERT INTO users VALUES('legacy',51000000);
+ INSERT INTO ledger VALUES('deposit:old','legacy','{"type":"deposit_credit","amount":51,"amountUnits":51000000.0,"currency":"USDT"}');
+ INSERT INTO deposits VALUES('old','legacy','{"amount":51,"status":"pending"}');`);
+ assert.equal(snapshot().unclassified,1);
+ db.exec("UPDATE deposits SET data_json=json_set(data_json,'$.status','approved')");
+ assert.equal(snapshot().verified_legacy_manual,1);
+ assert.equal(snapshot().manual_total,'51000000');
+ assert.equal(snapshot().unmatched_accounts,0);
+ assert.equal(treasuryCoverage(snapshot(),'0'),'SHORTFALL');
+ db.exec("UPDATE deposits SET user_id='different'");
+ assert.equal(snapshot().unclassified,1);
+ db.exec("UPDATE deposits SET user_id='legacy'; UPDATE ledger SET data_json=json_set(data_json,'$.amountUnits',51000000.1)");
+ assert.equal(snapshot().unclassified,1);
+ db.exec('DELETE FROM users; DELETE FROM deposits; DELETE FROM ledger');
  assert.equal(snapshot().payout_guards,5);
  assert.equal(snapshot().bad_holds,0);
  assert.equal(treasuryCoverage(snapshot(),'0'),'NO LIABILITIES');
@@ -76,10 +91,10 @@ test('exact six-decimal display and separation of historical credits from liquid
  assert.equal(money('9007199254740993'),'9007199254.740993');
  assert.equal(money(-1),'-0.000001');
  const db=new DatabaseSync(':memory:');
- db.exec(`CREATE TABLE ledger(user_id TEXT,data_json TEXT);
+ db.exec(`CREATE TABLE deposits(id TEXT,user_id TEXT,data_json TEXT); CREATE TABLE ledger(user_id TEXT,data_json TEXT,event_id TEXT);
  CREATE TABLE users(id TEXT,balance_units INTEGER);
  INSERT INTO users VALUES('a',9),('b',2);
- INSERT INTO ledger VALUES ('a','{"type":"deposit_credit","amountUnits":12,"currency":"USDT"}'),
+ INSERT INTO ledger(user_id,data_json) VALUES ('a','{"type":"deposit_credit","amountUnits":12,"currency":"USDT"}'),
  ('a','{"type":"withdrawal_hold","amountUnits":-3,"currency":"USDT"}'),
  ('b','{"type":"mission_reward","amountUnits":2,"currency":"USDT"}');`);
  const report=()=>db.prepare(checks.slice(0,checks.indexOf(' AS net_total,')+13)).get();
@@ -88,7 +103,7 @@ test('exact six-decimal display and separation of historical credits from liquid
  assert.equal(row.reward_total,'2');
  assert.equal(row.net_total,'11');
  assert.equal(row.unmatched_accounts,0);
- db.exec("UPDATE users SET balance_units=balance_units+1; INSERT INTO ledger VALUES('unknown','{}')");
+ db.exec("UPDATE users SET balance_units=balance_units+1; INSERT INTO ledger(user_id,data_json) VALUES('unknown','{}')");
  assert.equal(report().unclassified,1);
  assert.equal(report().orphan_accounts,1);
  assert.equal(report().unmatched_accounts,2);
